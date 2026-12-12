@@ -1,6 +1,6 @@
 ﻿/**
  * Керування кнопками у повній картці Lampa
- * Версія: 1.1.1
+ * Версія: 1.2.0
  *
  * Розробка проєкту BazarNet | LampaUA.
  *
@@ -149,6 +149,19 @@
     
     // Додаємо переклади для елементів інтерфейсу плагіна
     Lampa.Lang.add({
+        buttons_plugin_done: {uk:'Готово', ru:'Готово', en:'Done', be:'Гатова', zh:'完成'},
+        buttons_plugin_automatic: {uk:'Зміни зберігаються автоматично', ru:'Изменения сохраняются автоматически', en:'Changes are saved automatically', be:'Змены захоўваюцца аўтаматычна', zh:'自动保存更改'},
+        buttons_plugin_up: {uk:'Перемістити вище', ru:'Переместить выше', en:'Move up', be:'Вышэй', zh:'上移'},
+        buttons_plugin_down: {uk:'Перемістити нижче', ru:'Переместить ниже', en:'Move down', be:'Ніжэй', zh:'下移'},
+        buttons_plugin_hide: {uk:'Приховати', ru:'Скрыть', en:'Hide', be:'Схаваць', zh:'隐藏'},
+        buttons_plugin_all_modes: {uk:'Вигляд усіх кнопок', ru:'Вид всех кнопок', en:'All buttons', be:'Выгляд усіх кнопак', zh:'所有按钮'},
+        buttons_plugin_mixed: {uk:'Різний', ru:'Разный', en:'Mixed', be:'Розны', zh:'混合'},
+        buttons_plugin_icons: {uk:'Лише іконки', ru:'Только значки', en:'Icons only', be:'Толькі значкі', zh:'仅图标'},
+        buttons_plugin_both: {uk:'Іконки й текст', ru:'Значки и текст', en:'Icons and text', be:'Значкі і тэкст', zh:'图标和文字'},
+        buttons_plugin_cancel: {uk:'Скасувати', ru:'Отмена', en:'Cancel', be:'Скасаваць', zh:'取消'},
+        buttons_plugin_delete_folder: {uk:'Видалити папку', ru:'Удалить папку', en:'Delete folder', be:'Выдаліць папку', zh:'删除文件夹'},
+        buttons_plugin_ask_delete: {uk:'Видалити папку й повернути кнопки до списку?', ru:'Удалить папку и вернуть кнопки в список?', en:'Delete this folder and return its buttons to the list?', be:'Выдаліць папку і вярнуць кнопкі ў спіс?', zh:'删除文件夹并将按钮放回列表？'},
+        buttons_plugin_ask_reset: {uk:'Скинути налаштування кнопок і видалити папки та власні іконки?', ru:'Сбросить настройки кнопок и удалить папки и свои значки?', en:'Reset buttons and remove folders and custom icons?', be:'Скінуць налады кнопак, выдаліць папкі і свае значкі?', zh:'重置按钮并移除文件夹和自定义图标？'},
         buttons_plugin_button_order: {
             uk: 'Порядок кнопок',
             ru: 'Порядок кнопок',
@@ -332,10 +345,10 @@
             zh: '在线'
         },
         buttons_plugin_save_close: {
-            uk: 'ЗБЕРЕГТИ ТА ЗАКРИТИ',
-            ru: 'СОХРАНИТЬ И ЗАКРЫТЬ',
-            en: 'SAVE AND CLOSE',
-            be: 'ЗАХАВАЦЬ І ЗАКРЫЦЬ',
+            uk: 'Зберегти та закрити',
+            ru: 'Сохранить и закрыть',
+            en: 'Save and close',
+            be: 'Захаваць і закрыць',
             zh: '保存并关闭'
         },
         buttons_plugin_actions: {
@@ -940,7 +953,7 @@
             
             if (type === 'online' && $btn.hasClass('lampac--button') && !$btn.hasClass('modss--button') && !$btn.hasClass('showy--button')) {
                 var svgElement = $btn.find('svg').first();
-                if (svgElement.length && !svgElement.hasClass('modss-online-icon')) {
+                if (svgElement.length && !svgElement.hasClass("modss-online-icon") && !svgElement.attr("data-custom-color") && !getButtonCustomIcons()[getBtnIdentifier($btn)]) {
                     svgElement.replaceWith(LAMPAC_ICON);
                 }
             }
@@ -1113,6 +1126,16 @@
             .concat(categories.subscribe)
             .concat(categories.other);
 
+        // Hidden buttons are detached from the card. Keep their own handlers on this card only.
+        var detached = container.data('bo-hidden') || [];
+        detached.forEach(function(btn) {
+            var id = getBtnIdentifier(btn);
+            if (!allButtons.some(function(other) { return getBtnIdentifier(other) === id; })) allButtons.push(btn);
+        });
+        var hidden = getHiddenButtons();
+        container.data('bo-hidden', allButtons.filter(function(btn) {
+            return hidden.indexOf(getBtnIdentifier(btn)) !== -1 || !btn[0].parentNode;
+        }));
         allButtons = arrangeBtnsByOrder(allButtons);
         allButtons = dedupeOnlineButtons(allButtons);
         allButtonsCache = allButtons;
@@ -1293,7 +1316,7 @@
             return;
         }
 
-        btn.append('<span class="text-wrapper">' + text + '</span>');
+        btn.append($('<span class="text-wrapper"></span>').text(text));
     }
 
     function applyCustomButtonNames(buttons) {
@@ -1301,8 +1324,13 @@
         buttons.forEach(function(btn) {
             var btnId = getBtnIdentifier(btn);
             var customName = names[btnId];
-            if (!customName) return;
-            setButtonVisibleText(btn, customName);
+            if (customName) {
+                if (btn.attr('data-bo-original') === undefined) btn.attr('data-bo-original', btn.find('span').first().text());
+                setButtonVisibleText(btn, customName);
+            } else if (btn.attr('data-bo-original') !== undefined) {
+                setButtonVisibleText(btn, btn.attr('data-bo-original'));
+                btn.removeAttr('data-bo-original');
+            }
         });
     }
 
@@ -1395,6 +1423,7 @@
             '</div>');
 
         btn.on('hover:enter', function() {
+            editorFocus = null;
             openEditDialog();
         });
 
@@ -1414,9 +1443,9 @@
         setCustomOrder(order);
     }
 
-    function saveItemOrder() {
+    function saveItemOrder(list) {
         var order = [];
-        var items = $('.menu-edit-list .menu-edit-list__item').not('.menu-edit-list__create-folder');
+        var items = list.children('.bo-row');
         
         items.each(function() {
             var $item = $(this);
@@ -1702,7 +1731,7 @@
         
         if (sameTextCount > 1) {
             if (subtitle) {
-                return text + ' <span style="opacity:0.5">(' + subtitle.substring(0, 30) + ')</span>';
+                return text + ' (' + subtitle.substring(0, 30) + ')';
             }
             
             var viewClass = classes.split(' ').find(function(c) { 
@@ -1711,7 +1740,7 @@
             if (viewClass) {
                 var identifier = viewClass.replace('view--', '').replace(/_/g, ' ');
                 identifier = capitalizeText(identifier);
-                return text + ' <span style="opacity:0.5">(' + identifier + ')</span>';
+                return text + ' (' + identifier + ')';
             }
         }
         
@@ -1747,9 +1776,9 @@
 
         var btn = $('<div class="full-start__button selector button--folder" data-folder-id="' + folder.id + '">' +
             icon +
-            '<span>' + folder.name + '</span>' +
+            '<span></span>' +
         '</div>');
-
+        btn.children('span').text(folder.name);
         var folderColor = folderIconColors[folder.id] || '';
         if (folderColor) {
             btn.find('svg').first().css('color', folderColor);
@@ -2027,7 +2056,7 @@
                 openEditDialog();
             }
         });
-        applyBtnPluginModalClass();
+        applyBtnPluginModalClass(wrap);
     }
 
     function setIconColorValue(btnId, color) {
@@ -2109,7 +2138,7 @@
                 openEditDialog();
             }
         });
-        applyBtnPluginModalClass();
+        applyBtnPluginModalClass(wrap);
     }
 
     function openFolderIconPickerDialog(folderId) {
@@ -2173,7 +2202,7 @@
                 openEditDialog();
             }
         });
-        applyBtnPluginModalClass();
+        applyBtnPluginModalClass(wrap);
     }
 
     function openFolderIconColorDialog(folderId) {
@@ -2248,7 +2277,7 @@
                 openEditDialog();
             }
         });
-        applyBtnPluginModalClass();
+        applyBtnPluginModalClass(wrap);
     }
 
     function openFolderMenu(folder) {
@@ -2389,7 +2418,7 @@
                 openFolderEditDialog(folder);
             }
         });
-        applyBtnPluginModalClass();
+        applyBtnPluginModalClass(wrap);
     }
 
     function openFolderButtonIconColorDialog(btnId, folder) {
@@ -2458,7 +2487,7 @@
                 openFolderEditDialog(folder);
             }
         });
-        applyBtnPluginModalClass();
+        applyBtnPluginModalClass(wrap);
     }
 
     function openFolderEditDialog(folder) {
@@ -2483,7 +2512,7 @@
 
                 var item = $('<div class="menu-edit-list__item">' +
                     '<div class="menu-edit-list__icon"></div>' +
-                    '<div class="menu-edit-list__title">' + displayName + '</div>' +
+                    '<div class="menu-edit-list__title"></div>' +
                     '<div class="menu-edit-list__icon-change selector">' +
                         '<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">' +
                             '<rect x="3" y="4" width="20" height="18" rx="2" stroke="currentColor" stroke-width="2"></rect>' +
@@ -2511,6 +2540,7 @@
                     '</div>' +
                 '</div>');
 
+                item.find('.menu-edit-list__title').text(displayName);
                 item.find('.menu-edit-list__icon').append(icon);
                 item.data('btnId', btnId);
 
@@ -2559,7 +2589,7 @@
                 openFolderMenu(folder);
             }
         });
-        applyBtnPluginModalClass();
+        applyBtnPluginModalClass(list);
     }
 
     function saveFolderButtonOrder(folder, list) {
@@ -2676,7 +2706,7 @@
 
             var item = $('<div class="menu-edit-list__item">' +
                 '<div class="menu-edit-list__icon"></div>' +
-                '<div class="menu-edit-list__title">' + displayName + '</div>' +
+                '<div class="menu-edit-list__title"></div>' +
                 '<div class="menu-edit-list__toggle selector">' +
                     '<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">' +
                         '<rect x="1.89111" y="1.78369" width="21.793" height="21.793" rx="3.5" stroke="currentColor" stroke-width="3"/>' +
@@ -2685,6 +2715,7 @@
                 '</div>' +
             '</div>');
 
+            item.find('.menu-edit-list__title').text(displayName);
             item.find('.menu-edit-list__icon').append(icon);
 
             item.find('.menu-edit-list__toggle').on('hover:enter', function() {
@@ -2701,9 +2732,8 @@
             list.append(item);
         });
 
-        var createBtn = $('<div class="selector folder-create-confirm">' +
-            '<div style="text-align: center; padding: 1em;">' + getTranslation('buttons_plugin_create_folder') + ' "' + folderName + '"</div>' +
-        '</div>');
+        var createBtn = $('<div class="selector folder-create-confirm"><div style="text-align:center;padding:1em"></div></div>');
+        createBtn.children().text(getTranslation('buttons_plugin_create_folder') + ' «' + folderName + '»');
         
         createBtn.on('hover:enter', function() {
             if (selectedButtons.length < 2) {
@@ -2784,502 +2814,233 @@
                 openEditDialog();
             }
         });
-        applyBtnPluginModalClass();
+        applyBtnPluginModalClass(list);
     }
 
-    function applyBtnPluginModalClass() {
-        setTimeout(function() {
-            try {
-                Lampa.Controller.toggle('modal');
-            } catch(e) {}
-        }, 50);
+    var editorFocus = null;
+
+    function label(key) {
+        return getTranslation('buttons_plugin_' + key);
+    }
+
+    var editorPaths = {
+        folder: 'M3 6a2 2 0 012-2h5l2 3h7a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2zM9 13.5h6m-3-3v6',
+        color: 'M12 2a10 10 0 000 20c2 0 2.5-1.5 1.5-3-1.3-2 .1-4 2.4-4H18c2.5 0 4-1.5 4-4 0-5-5-9-10-9zM7 12h.1M9 8h.1M14 7h.1M17 10h.1',
+        name: 'M15 5l4 4M4 20l4.5-1L21 6.5a1.5 1.5 0 000-2l-1.5-1.5a1.5 1.5 0 00-2 0L5 15.5z',
+        up: 'M5.5 15L12 8.5l6.5 6.5',
+        down: 'M5.5 9l6.5 6.5L18.5 9',
+        mode: 'M7 9l5-5 5 5M7 15l5 5 5-5',
+        remove: 'M3 6h18M9 6V3h6v3M6 6l1 14a1 1 0 001 1h8a1 1 0 001-1l1-14M10 10v7m4-7v7',
+        add: 'M5 12h14M12 5v14'
+    };
+
+    function glyph(key) {
+        return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="' + editorPaths[key] + '"/></svg>';
+    }
+
+    function editorAction(key, caption, name) {
+        var control = $('<div class="selector bo-action" role="button"></div>');
+        control.attr({'data-bo': key, title: caption, 'aria-label': name ? caption + ' — ' + name : caption});
+        if (editorPaths[key]) control.html(glyph(key));
+        control.on('hover:enter', function() {
+            var row = control.closest('.bo-row');
+            editorFocus = {key: key, id: row.data('buttonId') || row.data('folderId')};
+        });
+        return control;
+    }
+
+    function applyBtnPluginModalClass(content) {
+        var modal = content.closest('.modal').addClass('bo-modal');
+        modal.find('.modal__content').attr({
+            role: 'dialog', 'aria-modal': 'true', 'aria-label': modal.find('.modal__title').text()
+        });
+        return modal;
+    }
+
+    function confirmEditorAction(title, accept, callback) {
+        function cancel() { Lampa.Controller.toggle('modal'); }
+        Lampa.Select.show({
+            title: title,
+            items: [{title: label('cancel')}, {title: accept, confirmed: true}],
+            onBack: cancel,
+            onSelect: function(choice) {
+                if (choice.confirmed) callback();
+                else cancel();
+            }
+        });
     }
 
     function openEditDialog() {
-        if (currentContainer) {
-            var allButtons = collectOrderedButtons(currentContainer);
-            
-            var folders = getFolders();
-            var buttonsInFolders = [];
-            folders.forEach(function(folder) {
-                buttonsInFolders = buttonsInFolders.concat(folder.buttons);
-            });
-            
-            var filteredButtons = allButtons.filter(function(btn) {
-                return buttonsInFolders.indexOf(getBtnIdentifier(btn)) === -1;
-            });
-            
-            currentButtons = filteredButtons;
-        }
-        
-        var list = $('<div class="menu-edit-list"></div>');
-        var hidden = getHiddenButtons();
+        if (!currentContainer) return;
         var folders = getFolders();
+        var inFolders = getButtonsInFolders();
+        currentButtons = collectOrderedButtons(currentContainer).filter(function(btn) {
+            return inFolders.indexOf(getBtnIdentifier(btn)) === -1;
+        });
+        var hidden = getHiddenButtons();
         var itemOrder = getItemOrder();
+        var orderWrap = $('<div class="buttons-order-wrap"></div>');
+        var list = $('<div class="bo-list"></div>');
+        var toolbar = $('<div class="bo-tools"></div>');
+        var modes = [label('mixed'), label('default'), label('icons'), label('both')];
 
-        var createFolderBtn = $('<div class="menu-edit-list__item menu-edit-list__create-folder selector">' +
-            '<div class="menu-edit-list__icon">' +
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
-                    '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>' +
-                    '<line x1="12" y1="11" x2="12" y2="17"></line>' +
-                    '<line x1="9" y1="14" x2="15" y2="14"></line>' +
-                '</svg>' +
-            '</div>' +
-            '<div class="menu-edit-list__title">' + getTranslation('buttons_plugin_create_folder') + '</div>' +
-        '</div>');
+        function tool(key, caption) {
+            var button = editorAction(key, caption);
+            button.append($('<span></span>').text(caption));
+            toolbar.append(button);
+            return button;
+        }
 
-        createFolderBtn.on('hover:enter', function() {
+        tool('folder', label('create_folder')).on('hover:enter', function() {
             Lampa.Modal.close();
             openCreateFolderDialog();
         });
-
-        // Спочатку додаємо кнопку створення папки.
-        list.append(createFolderBtn);
-
-        var iconColorBtn = $('<div class="menu-edit-list__item menu-edit-list__icon-color-global selector">' +
-            '<div class="menu-edit-list__icon">' +
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
-                    '<path d="M12 22a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1 4 4 0 0 0 0-8 1 1 0 0 1 0-2 6 6 0 0 1 0 12v1a1 1 0 0 1-1 1z"></path>' +
-                    '<path d="M16.5 2.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"></path>' +
-                    '<path d="M8 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"></path>' +
-                    '<path d="M4.5 9a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"></path>' +
-                    '<path d="M7.5 14a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"></path>' +
-                '</svg>' +
-            '</div>' +
-            '<div class="menu-edit-list__title">' + getTranslation('buttons_plugin_icon_color') + '</div>' +
-        '</div>');
-
-        iconColorBtn.on('hover:enter', function() {
+        var palette = tool('color', label('icon_color')).on('hover:enter', function() {
             Lampa.Modal.close();
-            setTimeout(function() {
-                openIconColorDialog(null);
-            }, 120);
+            setTimeout(function() { openIconColorDialog(null); }, 120);
         });
+        if (getButtonGlobalIconColor()) palette.find('svg').css('color', getButtonGlobalIconColor());
 
-        list.append(iconColorBtn);
+        var globalView = tool('mode', label('all_modes'));
+        var modeValue = $('<strong></strong>').appendTo(globalView);
+        globalView.append(globalView.find('svg'));
+        function updateGlobalView() {
+            var first = list.find('[data-bo="mode"]').first().attr('data-mode');
+            var mixed = list.find('[data-bo="mode"]').filter(function() {
+                return $(this).attr('data-mode') !== first;
+            }).length > 0;
+            var mode = mixed ? 0 : Number(first || Lampa.Storage.get('button_global_view_mode', 1));
+            globalView.attr({'data-mode': mode, 'aria-label': label('all_modes') + ' — ' + modes[mode]});
+            modeValue.text(modes[mode]);
+        }
 
-        // Банер глобального режиму відображення кнопок
-        var viewModeNames = ['', 'Стандартний', 'Лише іконки', 'Іконки + текст'];
-        var currentGlobalMode = parseInt(Lampa.Storage.get('button_global_view_mode', 1)) || 1;
-        var viewModeBanner = $('<div class="view-mode-banner selector">' +
-            '<div class="view-mode-banner__title">Вигляд кнопок: <b>' + viewModeNames[currentGlobalMode] + '</b></div>' +
-            '<div class="view-mode-banner__hint">1/2/3 — режим для кожної кнопки (працює в «Стандартний»)</div>' +
-        '</div>');
-        viewModeBanner.on('hover:enter', function() {
-            currentGlobalMode = currentGlobalMode >= 3 ? 1 : currentGlobalMode + 1;
-            Lampa.Storage.set('button_global_view_mode', currentGlobalMode);
-            viewModeBanner.find('.view-mode-banner__title').html('Вигляд кнопок: <b>' + viewModeNames[currentGlobalMode] + '</b>');
-            // Apply to all buttons
+        function setView(control, mode) {
+            control.attr('data-mode', mode).find('span').text(modes[mode]);
+            control.attr('aria-label', label('view') + ' — ' + control.closest('.bo-row').find('.bo-name').text() + ', ' + modes[mode]);
+        }
+
+        function applyView(btn, mode) {
+            btn.removeClass('button-mode-1 button-mode-2 button-mode-3').addClass('button-mode-' + mode);
+        }
+
+        globalView.on('hover:enter', function() {
+            var mode = Number(globalView.attr('data-mode')) % 3 + 1;
+            Lampa.Storage.set('button_global_view_mode', mode);
+            var settings = getButtonDisplayModes();
             currentButtons.forEach(function(btn) {
-                var btnId = getBtnIdentifier(btn);
-                setButtonDisplayMode(btnId, currentGlobalMode);
-                btn.removeClass('button-mode-1 button-mode-2 button-mode-3');
-                btn.addClass('button-mode-' + currentGlobalMode);
+                settings[getBtnIdentifier(btn)] = mode;
+                applyView(btn, mode);
             });
+            setButtonDisplayModes(settings);
+            list.find('[data-bo="mode"]').each(function() { setView($(this), mode); });
+            updateGlobalView();
         });
-        list.append(viewModeBanner);
+
+        function makeRow(id, name, icon, category, folder) {
+            var item = $('<div class="bo-row"></div>').attr('data-category', category);
+            item.data('itemType', folder ? 'folder' : 'button').data(folder ? 'folderId' : 'buttonId', id);
+            var tile = editorAction('icon', label('change_icon'), name);
+            tile.append(icon.length ? icon : $(glyph('add')));
+            if (icon.attr('data-custom-color') || (icon.length && icon[0].style.color)) tile.addClass('bo-custom');
+            var text = folder ? $('<div class="bo-folder-title"></div>') : editorAction('name', label('edit_name'), name);
+            text.prepend($('<span class="bo-name"></span>').text(name));
+            var color = editorAction('color', label('icon_color'), name);
+            var arrows = $('<div class="bo-arrows"></div>').append(
+                editorAction('up', label('up'), name), editorAction('down', label('down'), name)
+            );
+            item.append(tile, text, color, arrows);
+            tile.on('hover:enter', function() {
+                Lampa.Modal.close();
+                setTimeout(function() {
+                    if (folder) openFolderIconPickerDialog(id);
+                    else openIconPickerDialog(id);
+                }, 120);
+            });
+            color.on('hover:enter', function() {
+                Lampa.Modal.close();
+                setTimeout(function() {
+                    if (folder) openFolderIconColorDialog(id);
+                    else openIconColorDialog(id);
+                }, 120);
+            });
+            arrows.children().on('hover:enter', function() {
+                var up = $(this).attr('data-bo') === 'up';
+                var other = up ? item.prev() : item.next();
+                if (!other.length) return;
+                if (up) item.insertBefore(other);
+                else item.insertAfter(other);
+                saveItemOrder(list);
+                var scroll = Lampa.Modal.scroll && Lampa.Modal.scroll();
+                if (scroll && scroll.update) scroll.update($(this), true);
+            });
+            return item;
+        }
 
         function createFolderItem(folder) {
-            var folderCustomIcons = getFolderCustomIcons();
-            var folderIconColors = getFolderIconColors();
-            var folderDisplayIconHtml = folderCustomIcons[folder.id] ||
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
-                    '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>' +
-                '</svg>';
-
-            var item = $('<div class="menu-edit-list__item folder-item">' +
-                '<div class="menu-edit-list__icon"></div>' +
-                '<div class="menu-edit-list__title">' + folder.name + ' <span style="opacity:0.5">(' + folder.buttons.length + ')</span></div>' +
-                '<div class="menu-edit-list__icon-change selector">' +
-                    '<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<rect x="3" y="4" width="20" height="18" rx="2" stroke="currentColor" stroke-width="2"></rect>' +
-                        '<circle cx="9" cy="10" r="2" fill="currentColor"></circle>' +
-                        '<path d="M5.5 19L11 13.5L14.5 17L18 13.5L22 18" stroke="currentColor" stroke-width="2" fill="none"></path>' +
-                    '</svg>' +
-                '</div>' +
-                '<div class="menu-edit-list__icon-color selector">' +
-                    '<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<path d="M13 22a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1 4 4 0 1 0 0-8 1 1 0 0 1 0-2 6 6 0 1 1 0 12v1a1 1 0 0 1-1 1z" fill="currentColor"></path>' +
-                        '<circle cx="17.5" cy="6.5" r="2.2" fill="currentColor"></circle>' +
-                        '<circle cx="8" cy="6.5" r="1.7" fill="currentColor"></circle>' +
-                        '<circle cx="5.8" cy="11.8" r="1.4" fill="currentColor"></circle>' +
-                    '</svg>' +
-                '</div>' +
-                '<div class="menu-edit-list__move move-up selector">' +
-                    '<svg width="22" height="14" viewBox="0 0 22 14" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<path d="M2 12L11 3L20 12" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>' +
-                    '</svg>' +
-                '</div>' +
-                '<div class="menu-edit-list__move move-down selector">' +
-                    '<svg width="22" height="14" viewBox="0 0 22 14" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<path d="M2 2L11 11L20 2" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>' +
-                    '</svg>' +
-                '</div>' +
-                '<div class="menu-edit-list__delete selector">' +
-                    '<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<rect x="1.89111" y="1.78369" width="21.793" height="21.793" rx="3.5" stroke="currentColor" stroke-width="3"/>' +
-                        '<path d="M9.5 9.5L16.5 16.5M16.5 9.5L9.5 16.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>' +
-                    '</svg>' +
-                '</div>' +
-            '</div>');
-
-            var displayIconEl = $(folderDisplayIconHtml);
-            var folderColor = folderIconColors[folder.id] || '';
-            if (folderColor) displayIconEl.css('color', folderColor);
-            item.find('.menu-edit-list__icon').append(displayIconEl);
-
-            item.data('folderId', folder.id);
-            item.data('itemType', 'folder');
-
-            item.find('.menu-edit-list__icon-change').on('hover:enter', function() {
-                Lampa.Modal.close();
-                setTimeout(function() {
-                    openFolderIconPickerDialog(folder.id);
-                }, 120);
+            var icon = $(getFolderCustomIcons()[folder.id] || glyph('folder'));
+            var color = getFolderIconColors()[folder.id];
+            if (color) icon.css('color', color);
+            var item = makeRow(folder.id, folder.name, icon, 'folder', true);
+            item.find('.bo-folder-title').append($('<span class="bo-count"></span>').text(folder.buttons.length));
+            var remove = editorAction('remove', label('delete_folder'), folder.name);
+            item.append(remove);
+            remove.on('hover:enter', function() {
+                confirmEditorAction(label('ask_delete'), label('delete_folder'), function() {
+                    deleteFolder(folder.id);
+                    var insert = item;
+                    folder.buttons.forEach(function(id) {
+                        var original = findButton(id);
+                        if (!original) return;
+                        var btn = original.clone(true, true);
+                        currentContainer.find('.full-start-new__buttons').append(btn);
+                        currentButtons.push(btn);
+                        insert = createButtonItem(btn).insertAfter(insert);
+                    });
+                    item.remove();
+                    saveItemOrder(list);
+                    Lampa.Modal.close();
+                    Lampa.Noty.show(label('folder_deleted'));
+                    rerenderButtonsWithEditorRestore();
+                });
             });
-
-            item.find('.menu-edit-list__icon-color').on('hover:enter', function() {
-                Lampa.Modal.close();
-                setTimeout(function() {
-                    openFolderIconColorDialog(folder.id);
-                }, 120);
-            });
-
-            item.find('.move-up').on('hover:enter', function() {
-                var prev = item.prev();
-                while (prev.length && (prev.hasClass('menu-edit-list__create-folder') || prev.hasClass('menu-edit-list__icon-color-global') || prev.hasClass('view-mode-banner'))) {
-                    prev = prev.prev();
-                }
-                if (prev.length) {
-                    item.insertBefore(prev);
-                    saveItemOrder();
-                }
-            });
-
-            item.find('.move-down').on('hover:enter', function() {
-                var next = item.next();
-                while (next.length && (next.hasClass('folder-reset-button') || next.hasClass('folder-save-button'))) {
-                    next = next.next();
-                }
-                if (next.length) {
-                    item.insertAfter(next);
-                    saveItemOrder();
-                }
-            });
-
-            item.find('.menu-edit-list__delete').on('hover:enter', function() {
-                var folderId = folder.id;
-                var folderButtons = folder.buttons.slice();
-                
-                deleteFolder(folderId);
-                
-                var itemOrder = getItemOrder();
-                var newItemOrder = [];
-                
-                for (var i = 0; i < itemOrder.length; i++) {
-                    if (itemOrder[i].type === 'folder' && itemOrder[i].id === folderId) {
-                        continue;
-                    }
-                    if (itemOrder[i].type === 'button') {
-                        var isInFolder = false;
-                        for (var j = 0; j < folderButtons.length; j++) {
-                            if (itemOrder[i].id === folderButtons[j]) {
-                                isInFolder = true;
-                                break;
-                            }
-                        }
-                        if (isInFolder) {
-                            continue;
-                        }
-                    }
-                    newItemOrder.push(itemOrder[i]);
-                }
-                
-                setItemOrder(newItemOrder);
-                
-                var customOrder = getCustomOrder();
-                var newCustomOrder = [];
-                for (var i = 0; i < customOrder.length; i++) {
-                    var found = false;
-                    for (var j = 0; j < folderButtons.length; j++) {
-                        if (customOrder[i] === folderButtons[j]) {
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (!found) {
-                        newCustomOrder.push(customOrder[i]);
-                    }
-                }
-                setCustomOrder(newCustomOrder);
-                
-                item.remove();
-                Lampa.Noty.show(getTranslation('buttons_plugin_folder_deleted'));
-                
-                setTimeout(function() {
-                    if (currentContainer) {
-                        currentContainer.find('.button--play, .button--edit-order, .button--folder').remove();
-                        currentContainer.data('buttons-processed', false);
-                        
-                        var targetContainer = currentContainer.find('.full-start-new__buttons');
-                        var existingButtons = targetContainer.find('.full-start__button').toArray();
-                        
-                        allButtonsOriginal.forEach(function(originalBtn) {
-                            var btnId = getBtnIdentifier(originalBtn);
-                            var exists = false;
-                            
-                            for (var i = 0; i < existingButtons.length; i++) {
-                                if (getBtnIdentifier($(existingButtons[i])) === btnId) {
-                                    exists = true;
-                                    break;
-                                }
-                            }
-                            
-                            if (!exists) {
-                                var clonedBtn = originalBtn.clone(true, true);
-                                clonedBtn.css({
-                                    'opacity': '1',
-                                    'animation': 'none'
-                                });
-                                targetContainer.append(clonedBtn);
-                            }
-                        });
-                        
-                        reorderButtons(currentContainer);
-                        
-                        setTimeout(function() {
-                            var updatedItemOrder = [];
-                            targetContainer.find('.full-start__button').not('.button--edit-order').each(function() {
-                                var $btn = $(this);
-                                if ($btn.hasClass('button--folder')) {
-                                    var fId = $btn.attr('data-folder-id');
-                                    updatedItemOrder.push({
-                                        type: 'folder',
-                                        id: fId
-                                    });
-                                } else {
-                                    var btnId = getBtnIdentifier($btn);
-                                    updatedItemOrder.push({
-                                        type: 'button',
-                                        id: btnId
-                                    });
-                                }
-                            });
-                            setItemOrder(updatedItemOrder);
-                            
-                            var allButtons = collectOrderedButtons(currentContainer);
-                            
-                            var folders = getFolders();
-                            var buttonsInFolders = [];
-                            folders.forEach(function(folder) {
-                                buttonsInFolders = buttonsInFolders.concat(folder.buttons);
-                            });
-                            
-                            var filteredButtons = allButtons.filter(function(btn) {
-                                return buttonsInFolders.indexOf(getBtnIdentifier(btn)) === -1;
-                            });
-                            
-                            currentButtons = filteredButtons;
-                            
-                            folderButtons.forEach(function(btnId) {
-                                var btn = allButtons.find(function(b) { return getBtnIdentifier(b) === btnId; });
-                                if (btn) {
-                                    var btnItem = createButtonItem(btn);
-                                    
-                                    var inserted = false;
-                                    list.find('.menu-edit-list__item').not('.menu-edit-list__create-folder, .folder-reset-button').each(function() {
-                                        var $existingItem = $(this);
-                                        var existingType = $existingItem.data('itemType');
-                                        
-                                        if (existingType === 'button') {
-                                            var existingBtnId = $existingItem.data('buttonId');
-                                            var existingIndex = updatedItemOrder.findIndex(function(item) {
-                                                return item.type === 'button' && item.id === existingBtnId;
-                                            });
-                                            var newIndex = updatedItemOrder.findIndex(function(item) {
-                                                return item.type === 'button' && item.id === btnId;
-                                            });
-                                            
-                                            if (newIndex !== -1 && existingIndex !== -1 && newIndex < existingIndex) {
-                                                btnItem.insertBefore($existingItem);
-                                                inserted = true;
-                                                return false;
-                                            }
-                                        }
-                                    });
-                                    
-                                    if (!inserted) {
-                                        var resetButton = list.find('.folder-reset-button');
-                                        if (resetButton.length) {
-                                            btnItem.insertBefore(resetButton);
-                                        } else {
-                                            list.append(btnItem);
-                                        }
-                                    }
-                                }
-                            });
-                            
-                            setTimeout(function() {
-                                try {
-                                    Lampa.Controller.toggle('modal');
-                                } catch(e) {}
-                            }, 100);
-                        }, 100);
-                    }
-                }, 50);
-            });
-            
             return item;
         }
 
         function createButtonItem(btn) {
-            var displayName = getBtnDisplayText(btn, currentButtons);
-            var icon = btn.find('svg').first().clone();
-            var btnId = getBtnIdentifier(btn);
-            var isHidden = hidden.indexOf(btnId) !== -1;
-            var displayMode = getButtonDisplayMode(btnId);
-            var canRename = true;
-
-            var item = $('<div class="menu-edit-list__item' + (isHidden ? ' item-hidden' : '') + '">' +
-                '<div class="menu-edit-list__icon"></div>' +
-                '<div class="menu-edit-list__title">' + displayName + '</div>' +
-                '<div class="menu-edit-list__rename selector' + (canRename ? '' : ' disabled-control') + '">' +
-                    '<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<path d="M4 18.5V22H7.5L18.8 10.7L15.3 7.2L4 18.5Z" stroke="currentColor" stroke-width="2" fill="none"></path>' +
-                        '<path d="M14.6 7.9L18.1 11.4" stroke="currentColor" stroke-width="2"></path>' +
-                    '</svg>' +
-                '</div>' +
-                '<div class="menu-edit-list__icon-change selector">' +
-                    '<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<rect x="3" y="4" width="20" height="18" rx="2" stroke="currentColor" stroke-width="2"></rect>' +
-                        '<circle cx="9" cy="10" r="2" fill="currentColor"></circle>' +
-                        '<path d="M5.5 19L11 13.5L14.5 17L18 13.5L22 18" stroke="currentColor" stroke-width="2" fill="none"></path>' +
-                    '</svg>' +
-                '</div>' +
-                '<div class="menu-edit-list__icon-color selector">' +
-                    '<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<path d="M13 22a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1 4 4 0 1 0 0-8 1 1 0 0 1 0-2 6 6 0 1 1 0 12v1a1 1 0 0 1-1 1z" fill="currentColor"></path>' +
-                        '<circle cx="17.5" cy="6.5" r="2.2" fill="currentColor"></circle>' +
-                        '<circle cx="8" cy="6.5" r="1.7" fill="currentColor"></circle>' +
-                        '<circle cx="5.8" cy="11.8" r="1.4" fill="currentColor"></circle>' +
-                    '</svg>' +
-                '</div>' +
-                '<div class="menu-edit-list__move move-up selector">' +
-                    '<svg width="22" height="14" viewBox="0 0 22 14" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<path d="M2 12L11 3L20 12" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>' +
-                    '</svg>' +
-                '</div>' +
-                '<div class="menu-edit-list__move move-down selector">' +
-                    '<svg width="22" height="14" viewBox="0 0 22 14" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<path d="M2 2L11 11L20 2" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>' +
-                    '</svg>' +
-                '</div>' +
-                '<div class="menu-edit-list__display-mode selector" data-mode="' + displayMode + '">' +
-                    '<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<rect x="1.89111" y="1.78369" width="21.793" height="21.793" rx="3.5" stroke="currentColor" stroke-width="3"/>' +
-                        '<text x="13" y="17" text-anchor="middle" fill="currentColor" font-size="12" font-weight="bold" class="mode-number">' + displayMode + '</text>' +
-                    '</svg>' +
-                '</div>' +
-                '<div class="menu-edit-list__toggle toggle selector">' +
-                    '<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<rect x="1.89111" y="1.78369" width="21.793" height="21.793" rx="3.5" stroke="currentColor" stroke-width="3"/>' +
-                        '<path d="M7.44873 12.9658L10.8179 16.3349L18.1269 9.02588" stroke="currentColor" stroke-width="3" class="dot" opacity="' + (isHidden ? '0' : '1') + '" stroke-linecap="round"/>' +
-                    '</svg>' +
-                '</div>' +
-            '</div>');
-
-            item.find('.menu-edit-list__icon').append(icon);
-            item.data('button', btn);
-            item.data('buttonId', btnId);
-            item.data('itemType', 'button');
-
-            item.find('.menu-edit-list__rename').on('hover:enter', function() {
-                if (!canRename) return;
-                openButtonRenameDialog(btnId);
+            var id = getBtnIdentifier(btn);
+            var name = getBtnDisplayText(btn, currentButtons);
+            var item = makeRow(id, name, btn.find('svg').first().clone(), detectBtnCategory(btn), false);
+            item.find('[data-bo="name"]').on('hover:enter', function() { openButtonRenameDialog(id); });
+            var mode = editorAction('mode', label('view'), name).prepend('<span></span>');
+            mode.insertBefore(item.find('.bo-arrows'));
+            setView(mode, getButtonDisplayMode(id));
+            mode.on('hover:enter', function() {
+                var next = Number(mode.attr('data-mode')) % 3 + 1;
+                setButtonDisplayMode(id, next);
+                applyView(btn, next);
+                setView(mode, next);
+                updateGlobalView();
             });
 
-            item.find('.menu-edit-list__icon-change').on('hover:enter', function() {
-                Lampa.Modal.close();
-                setTimeout(function() {
-                    openIconPickerDialog(btnId);
-                }, 120);
+            var toggle = editorAction('visible', label('show'), name).attr('role', 'switch').append('<span></span>');
+            item.append(toggle);
+            function showState(visible) {
+                item.toggleClass('item-hidden', !visible);
+                toggle.attr('aria-checked', String(visible)).attr('title', label(visible ? 'hide' : 'show'));
+            }
+            showState(hidden.indexOf(id) === -1);
+            toggle.on('hover:enter', function() {
+                var ids = getHiddenButtons();
+                var index = ids.indexOf(id);
+                if (index === -1) ids.push(id);
+                else ids.splice(index, 1);
+                setHiddenButtons(ids);
+                btn.toggleClass('hidden', index === -1);
+                showState(index !== -1);
             });
-
-            item.find('.menu-edit-list__icon-color').on('hover:enter', function() {
-                Lampa.Modal.close();
-                setTimeout(function() {
-                    openIconColorDialog(btnId);
-                }, 120);
-            });
-
-            item.find('.move-up').on('hover:enter', function() {
-                var prev = item.prev();
-                while (prev.length && (prev.hasClass('menu-edit-list__create-folder') || prev.hasClass('menu-edit-list__icon-color-global') || prev.hasClass('view-mode-banner'))) {
-                    prev = prev.prev();
-                }
-                if (prev.length) {
-                    item.insertBefore(prev);
-                    var btnIndex = currentButtons.indexOf(btn);
-                    if (btnIndex > 0) {
-                        currentButtons.splice(btnIndex, 1);
-                        currentButtons.splice(btnIndex - 1, 0, btn);
-                    }
-                    saveItemOrder();
-                }
-            });
-
-            item.find('.move-down').on('hover:enter', function() {
-                var next = item.next();
-                while (next.length && (next.hasClass('folder-reset-button') || next.hasClass('folder-save-button'))) {
-                    next = next.next();
-                }
-                if (next.length) {
-                    item.insertAfter(next);
-                    var btnIndex = currentButtons.indexOf(btn);
-                    if (btnIndex < currentButtons.length - 1) {
-                        currentButtons.splice(btnIndex, 1);
-                        currentButtons.splice(btnIndex + 1, 0, btn);
-                    }
-                    saveItemOrder();
-                }
-            });
-
-            item.find('.menu-edit-list__display-mode').on('hover:enter', function() {
-                var currentMode = parseInt($(this).attr('data-mode')) || 1;
-                var newMode = currentMode >= 3 ? 1 : currentMode + 1;
-                
-                $(this).attr('data-mode', newMode);
-                $(this).find('.mode-number').text(newMode);
-                
-                setButtonDisplayMode(btnId, newMode);
-                
-                // Застосовуємо режим до кнопки.
-                btn.removeClass('button-mode-1 button-mode-2 button-mode-3');
-                btn.addClass('button-mode-' + newMode);
-            });
-
-            item.find('.toggle').on('hover:enter', function() {
-                var hidden = getHiddenButtons();
-                var index = hidden.indexOf(btnId);
-                
-                if (index !== -1) {
-                    hidden.splice(index, 1);
-                    btn.removeClass('hidden');
-                    item.find('.dot').attr('opacity', '1');
-                    item.removeClass('item-hidden');
-                } else {
-                    hidden.push(btnId);
-                    btn.addClass('hidden');
-                    item.find('.dot').attr('opacity', '0');
-                    item.addClass('item-hidden');
-                }
-                
-                setHiddenButtons(hidden);
-            });
-            
             return item;
         }
-        
+
         if (itemOrder.length > 0) {
             itemOrder.forEach(function(item) {
                 if (item.type === 'folder') {
@@ -3323,13 +3084,21 @@
             });
         }
 
-        var resetBtn = $('<div class="selector folder-reset-button">' +
-            '<div style="text-align: center; padding: 1em;">' + getTranslation('buttons_plugin_reset_default') + '</div>' +
-        '</div>');
-        
+        updateGlobalView();
+        function closeEditor() {
+            editorFocus = null;
+            Lampa.Modal.close();
+            applyChanges();
+            Lampa.Controller.toggle('full_start');
+        }
+
+        var resetBtn = editorAction('reset', label('reset_default')).text(label('reset_default'));
         resetBtn.on('hover:enter', function() {
-            var folders = getFolders();
-            
+            confirmEditorAction(label('ask_reset'), label('reset_default'), resetEditor);
+        });
+
+        function resetEditor() {
+            Lampa.Storage.set('button_global_view_mode', 1);
             Lampa.Storage.set('button_custom_order', []);
             Lampa.Storage.set('button_hidden', []);
             Lampa.Storage.set('button_folders', []);
@@ -3378,43 +3147,36 @@
                     refreshController();
                 }
             }, 100);
-        });
+        }
 
-        var saveCloseBtn = $('<div class="selector folder-save-button">' +
-            '<div style="text-align: center; padding: 1em; font-weight: 700;">' + getTranslation('buttons_plugin_save_close') + '</div>' +
-        '</div>');
+        var save = editorAction('save', label('save_close')).text(label('save_close')).on('hover:enter', closeEditor);
+        var footer = $('<div class="buttons-order-actions"></div>').append(resetBtn, save);
+        orderWrap.append(toolbar, list, footer, $('<div class="buttons-order-wrap__footer"></div>').text(label('editor_footer')));
 
-        saveCloseBtn.on('hover:enter', function() {
-            Lampa.Modal.close();
-            applyChanges();
-            Lampa.Controller.toggle('full_start');
-        });
-
-        var actionsWrap = $('<div class="buttons-order-actions"></div>');
-        actionsWrap.append(resetBtn);
-        actionsWrap.append(saveCloseBtn);
-
-        var orderWrap = $('<div class="buttons-order-wrap"></div>');
-        orderWrap.addClass('btns-plugin-modal-content');
-        orderWrap.append(list);
-        orderWrap.append(actionsWrap);
-        var editorFooter = $('<div class="buttons-order-wrap__footer">' + getTranslation('buttons_plugin_editor_footer') + '</div>');
-        orderWrap.append(editorFooter);
-
-        $('body').addClass('btns-plugin-open');
         Lampa.Modal.open({
-            title: getTranslation('buttons_plugin_button_order'),
+            title: label('button_order'),
             html: orderWrap,
             size: 'medium',
             scroll_to_center: true,
-            onBack: function() {
-                $('body').removeClass('btns-plugin-open');
-                Lampa.Modal.close();
-                applyChanges();
-                Lampa.Controller.toggle('full_start');
-            }
+            onBack: closeEditor
         });
-        applyBtnPluginModalClass();
+        var modal = applyBtnPluginModalClass(orderWrap).addClass('bo-editor');
+        var done = $('<button type="button" class="bo-done"></button>').text(label('done')).on('click', closeEditor);
+        modal.find('.modal__head').append(done, $('<div class="bo-note"></div>').text(label('automatic')));
+
+        if (editorFocus) {
+            var target = orderWrap.find('[data-bo]').filter(function() {
+                var row = $(this).closest('.bo-row');
+                return $(this).attr('data-bo') === editorFocus.key &&
+                    (row.data('buttonId') || row.data('folderId')) === editorFocus.id;
+            })[0];
+            editorFocus = null;
+            if (target) {
+                Lampa.Controller.collectionFocus(target, orderWrap);
+                var scroll = Lampa.Modal.scroll && Lampa.Modal.scroll();
+                if (scroll && scroll.immediate) scroll.immediate($(target), true);
+            }
+        }
     }
 
     function reorderButtons(container) {
@@ -3582,7 +3344,7 @@
     }
 
     function setupButtonNavigation(container) {
-        // Lampa автоматично обробляє навігацію для flex-wrap: wrap.
+        if ($('.bo-modal').length) return;
         // Тут лише примусово оновлюємо контролер.
         if (Lampa.Controller && typeof Lampa.Controller.toggle === 'function') {
             try {
@@ -3610,9 +3372,6 @@
     function init() {
         var style = $('<style>' +
             '@keyframes button-fade-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }' +
-            '.btns-plugin-open .modal .modal__content { max-width: 27.5em !important; width: 27.5em !important; margin-left: auto !important; margin-right: auto !important; left: 50% !important; transform: translateX(-50%) !important; position: relative !important; }' +
-            '.btns-plugin-open .modal .modal__body { max-height: 78vh !important; overflow-y: auto !important; }' +
-            '@media screen and (max-width: 520px) { .btns-plugin-open .modal .modal__content { width: 96vw !important; max-width: 96vw !important; left: 2vw !important; transform: none !important; margin-left: 0 !important; margin-right: 0 !important; } }' +
             '.full-start-new__buttons .full-start__button { opacity: 0; }' +
             '.full-start__button.hidden { display: none !important; }' +
             '.button--folder { cursor: pointer; }' +
@@ -3623,70 +3382,151 @@
                 'gap: 0.5em !important; ' +
             '}' +
             '.full-start-new__buttons.buttons-loading .full-start__button { visibility: hidden !important; }' +
-            '.menu-edit-list__create-folder, .menu-edit-list__icon-color-global, .view-mode-banner { background: rgba(255,255,255,0.1); border: 2px solid transparent; border-radius: 0.4em; margin-bottom: 0.6em; }' +
-            '.menu-edit-list__create-folder.focus, .menu-edit-list__icon-color-global.focus, .view-mode-banner.focus { border-color: rgba(255,255,255,0.85); background: rgba(255,255,255,0.16); }' +
-            '.menu-edit-list__delete { width: 1.95em; height: 1.95em; display: flex; align-items: center; justify-content: center; cursor: pointer; }' +
-            '.menu-edit-list__delete svg { width: 1.0em !important; height: 1.0em !important; }' +
-            '.menu-edit-list__delete.focus { border: 2px solid rgba(255,255,255,0.8); border-radius: 0.3em; }' +
-            '.folder-item .menu-edit-list__move { margin-right: 0; }' +
-            '.folder-create-confirm { background: rgba(100,200,100,0.3); margin-top: 1em; border-radius: 0.3em; }' +
-            '.folder-create-confirm.focus { border: 3px solid rgba(255,255,255,0.8); }' +
-            '.folder-reset-button { background: rgba(200,100,100,0.3); margin-top: 1em; border-radius: 0.3em; }' +
-            '.folder-reset-button.focus { border: 3px solid rgba(255,255,255,0.8); }' +
-            '.folder-save-button { background: #29b765; margin-top: 0.9em; border-radius: 0.35em; color: #fff; }' +
-            '.folder-save-button.focus { border: 3px solid rgba(255,255,255,0.9); }' +
-            '.folder-save-button > div { letter-spacing: 0.01em; }' +
-            '.menu-edit-list__move { width: 1.95em; height: 1.95em; display: flex; align-items: center; justify-content: center; cursor: pointer; margin-right: 0.2em; }' +
-            '.menu-edit-list__move svg { width: 0.95em !important; height: 0.95em !important; }' +
-            '.menu-edit-list__move.focus { border: 2px solid rgba(255,255,255,0.8); border-radius: 0.3em; }' +
-            '.menu-edit-list__toggle { width: 1.95em; height: 1.95em; display: flex; align-items: center; justify-content: center; cursor: pointer; }' +
-            '.menu-edit-list__toggle svg { width: 1.0em !important; height: 1.0em !important; }' +
-            '.menu-edit-list__toggle.focus { border: 2px solid rgba(255,255,255,0.8); border-radius: 0.3em; }' +
-            '.menu-edit-list__display-mode { width: 1.95em; height: 1.95em; display: flex; align-items: center; justify-content: center; cursor: pointer; margin-right: 0.2em; }' +
-            '.menu-edit-list__display-mode svg { width: 1.0em !important; height: 1.0em !important; }' +
-            '.menu-edit-list__display-mode.focus { border: 2px solid rgba(255,255,255,0.8); border-radius: 0.3em; background: rgba(255,255,255,0.9); }' +
-            '.menu-edit-list__display-mode.focus svg { color: #000 !important; }' +
-            '.menu-edit-list__display-mode.focus rect { stroke: #000 !important; }' +
-            '.menu-edit-list__display-mode.focus text { fill: #000 !important; }' +
-            '.menu-edit-list__rename, .menu-edit-list__icon-change, .menu-edit-list__icon-color { width: 1.95em; height: 1.95em; display: flex; align-items: center; justify-content: center; cursor: pointer; margin-right: 0.18em; flex-shrink: 0; }' +
-            '.menu-edit-list__rename svg, .menu-edit-list__icon-change svg, .menu-edit-list__icon-color svg { width: 1.0em !important; height: 1.0em !important; }' +
-            '.menu-edit-list__rename.focus, .menu-edit-list__icon-change.focus, .menu-edit-list__icon-color.focus { border: 2px solid rgba(255,255,255,0.8); border-radius: 0.3em; }' +
-            '.menu-edit-list__rename.disabled-control { opacity: 0.28; }' +
-            '.buttons-order-wrap { width: 100%; max-width: 26em; margin: 0 auto; box-sizing: border-box; }' +
-            '.buttons-order-actions { margin-top: 0.7em; }' +
-            '.buttons-order-actions .folder-reset-button { margin-top: 0; }' +
-            '.buttons-order-actions .folder-save-button { margin-top: 0.55em; }' +
-            '.buttons-order-wrap__footer { margin-top: 0.75em; text-align: center; font-size: 0.76em; opacity: 0.6; letter-spacing: 0.01em; }' +
-            '.icon-picker-wrap { width: 100%; max-width: 26em; margin: 0 auto; box-sizing: border-box; }' +
-            '.icon-color-wrap { width: 100%; max-width: 26em; margin: 0 auto; box-sizing: border-box; }' +
-            '.icon-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.2em, 1fr)); gap: 0.5em; margin-top: 0.8em; }' +
-            '.icon-picker-item { height: 3.5em; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.06); border-radius: 0.45em; }' +
-            '.icon-picker-item svg { width: 1.6em !important; height: 1.6em !important; }' +
-            '.icon-picker-item.focus { border: 2px solid rgba(255,255,255,0.85); }' +
-            '.icon-picker-item.active { box-shadow: 0 0 0 2px #29b765 inset; }' +
-            '.icon-picker-grid .icon-picker-item--more { height: 3.5em !important; min-height: 3.5em; max-height: 3.5em; padding: 0 !important; }' +
-            '.icon-picker-item--more svg { width: 1.6em !important; height: 1.6em !important; }' +
-            '.icon-picker-default { margin-bottom: 0.7em; }' +
-            '.icon-color-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.2em, 1fr)); gap: 0.6em; margin-top: 0.9em; }' +
-            '.icon-color-item { width: 2.3em; height: 2.3em; border-radius: 50%; display: flex; align-items: center; justify-content: center; }' +
-            '.icon-color-item.focus { outline: 3px solid rgba(255,255,255,0.9); outline-offset: 2px; }' +
-            '.icon-color-item.active { outline: 3px solid #29b765; outline-offset: 2px; }' +
-            '.icon-color-dot { width: 2.1em; height: 2.1em; border-radius: 50%; }' +
-            '.icon-color-dot-preview { width: 1.8em; height: 1.8em; border-radius: 50%; background: rgba(255,255,255,0.6); border: 2px solid rgba(255,255,255,0.8); }' +
-            '.icon-color-hex .menu-edit-list__value { margin-left: auto; opacity: 0.65; }' +
-            '.view-mode-banner { padding: 0.7em 1em; cursor: pointer; }' +
-            '.view-mode-banner__title { font-size: 1.0em; margin-bottom: 0.2em; }' +
-            '.view-mode-banner__hint { font-size: 0.78em; opacity: 0.55; }' +
-            '.menu-edit-list__create-folder { margin-bottom: 1em; }' +
-            '.menu-edit-list { max-height: none; overflow-y: visible; padding-right: 0.15em; }' +
-            '.menu-edit-list__item { display: flex; align-items: center; position: relative; margin-bottom: 0.38em; padding: 0.08em 0.2em; border-radius: 0.35em; min-width: 0; }' +
-            '.menu-edit-list__item:nth-child(odd) { background: rgba(255,255,255,0.07); }' +
-            '.menu-edit-list__item .menu-edit-list__icon { flex-shrink: 0; }' +
-            '.menu-edit-list__item .menu-edit-list__title { flex: 0 1 9em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 0.25em; font-size: 1.0em; }' +
-            '.menu-edit-list__item .menu-edit-list__rename, .menu-edit-list__item .menu-edit-list__icon-change, .menu-edit-list__item .menu-edit-list__icon-color, .menu-edit-list__item .menu-edit-list__move, .menu-edit-list__item .menu-edit-list__display-mode, .menu-edit-list__item .menu-edit-list__toggle { flex-shrink: 0; }' +
-            '.menu-edit-list__item.item-hidden { opacity: 0.4; }' +
-            '.menu-edit-list__item.item-hidden .menu-edit-list__title { opacity: 0.6; }' +
-            '.menu-edit-list__item.item-hidden .menu-edit-list__icon { opacity: 0.5; }' +
+            '.modal.bo-modal:not(.hide){display:flex;align-items:center;justify-content:center;padding:0;background:rgba(4,7,13,.49);-webkit-backdrop-filter:none;backdrop-filter:none;}' +
+            'body .modal.bo-modal .modal__content{position:relative;left:auto;bottom:auto;box-sizing:border-box;width:30em;max-width:94%;color:#f9f9fc;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;background:#1c1e23;border:1px solid rgba(255,255,255,.17);border-radius:1.55em;padding:1.2em;box-shadow:0 1.2em 4em rgba(0,0,0,.38);}' +
+            '@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){' +
+            'body .modal.bo-modal .modal__content{background:linear-gradient(150deg,rgba(42,46,55,.74),rgba(20,21,27,.86));-webkit-backdrop-filter:blur(32px) saturate(145%);backdrop-filter:blur(32px) saturate(145%);}' +
+            '}' +
+            '.bo-modal .modal__head{margin:0 .35em 1em;position:relative;}' +
+            '.bo-modal .modal__title{font-size:1.65em;font-weight:600;letter-spacing:-.024em;line-height:1.2;}' +
+            '.bo-note{font-size:.82em;line-height:1.4;color:#c1c7d1;margin-top:.24em;}' +
+            '.bo-done{position:absolute;top:50%;right:0;transform:translateY(-50%);padding:.68em 1.15em;border:0;border-radius:2em;color:#fff;background:#0064d7;font:inherit;font-size:.92em;font-weight:600;cursor:pointer;}' +
+            '.bo-done:active{background:#004fae;}' +
+            '.bo-modal .modal__body .scroll .scroll__content{padding:0;max-height:calc(88vh - 7em) !important;}' +
+            '.bo-modal .scroll{border-radius:1em;-webkit-mask-image:none;mask-image:none;}' +
+            'body .modal.bo-editor .modal__content{width:41em;}' +
+            '.bo-editor .modal__head{padding-right:5.4em;}' +
+            '.bo-done:focus-visible{box-shadow:0 0 0 .14em white;}' +
+            '.bo-modal .selector{cursor:pointer;transition:transform .14s ease-out;}' +
+            '.bo-modal .selector:active{transform:scale(.97);transition:none;}' +
+            '.bo-modal .menu-edit-list__item{font-size:1em;min-height:3em;margin:.2em 0;padding:.5em .8em;border-radius:.75em;background:rgba(255,255,255,.075);}' +
+            '.bo-modal .menu-edit-list__title{font-weight:500;font-size:1em;min-width:0;overflow-wrap:break-word;}' +
+            '.bo-modal .menu-edit-list__move,.bo-modal .menu-edit-list__icon-change,.bo-modal .menu-edit-list__icon-color{flex:none;display:flex;align-items:center;justify-content:center;width:2.5em;height:2.5em;border-radius:50%;}' +
+            '.bo-modal .menu-edit-list__item .selector svg{width:1.2em;height:1.2em;}' +
+            '.bo-modal .menu-edit-list__item.focus,.bo-modal .menu-edit-list__item .selector.focus,.bo-modal .icon-picker-item.focus,.bo-modal .folder-create-confirm.focus{background:white;color:#191a20;}' +
+            '.bo-modal .folder-create-confirm{margin-top:.6em;border-radius:1em;background:#0064d7;}' +
+            '.bo-modal .bo-tools,.bo-modal .bo-row,.bo-modal .bo-arrows,.bo-modal .bo-action,.bo-modal .buttons-order-actions,.bo-modal .bo-folder-title{display:flex;align-items:center;}' +
+            '.bo-modal .bo-action{justify-content:center;border-radius:.75em;height:2.5em;flex:none;min-width:0;color:#eef0f6;}' +
+            '.bo-modal .bo-action svg{width:1.18em;height:1.18em;flex:none;pointer-events:none;}' +
+            '.bo-tools{margin-bottom:.8em;}' +
+            '.bo-tools .bo-action{flex:1 1 auto;background:rgba(255,255,255,.09);height:3em;padding:0 .6em;}' +
+            '.bo-tools .bo-action+.bo-action{margin-left:.5em;}' +
+            '.bo-tools .bo-action span,.bo-tools .bo-action strong{font-size:.9em;font-weight:550;line-height:1.2;}' +
+            '.bo-tools .bo-action svg{margin-right:.5em;color:#88c7ff;}' +
+            '.bo-tools [data-bo="mode"]{position:relative;flex-direction:column;align-items:flex-start;padding:0 2.35em 0 1em;}' +
+            '.bo-tools [data-bo="mode"] span{color:#c9d0dc;font-size:.74em;margin-bottom:.18em;}' +
+            '.bo-tools [data-bo="mode"] svg{position:absolute;right:.25em;top:.91em;}' +
+            '.bo-list{background:rgba(255,255,255,.065);border-radius:1em;counter-reset:button-order;}' +
+            '.bo-row{position:relative;counter-increment:button-order;padding:.63em .62em .63em .24em;}' +
+            '.bo-row:before{content:counter(button-order);width:2.4em;font-size:.8em;font-weight:500;font-variant-numeric:tabular-nums;text-align:center;color:#bdc3cd;margin-right:.25em;flex:none;}' +
+            '.bo-row+.bo-row:after{content:"";position:absolute;left:5.4em;right:0;top:0;height:1px;background:rgba(255,255,255,.12);}' +
+            '.bo-row [data-bo="icon"]{height:2.2em;width:2.2em;border-radius:.62em;background:linear-gradient(145deg,#818ca3,#505c72);color:white;box-shadow:inset 0 0 0 1px rgba(255,255,255,.13);}' +
+            '.bo-row [data-bo="icon"] svg{width:1.32em!important;height:1.32em!important;}' +
+            '.bo-row[data-category="online"] [data-bo="icon"]{background:linear-gradient(145deg,#48baff,#0763e3);}' +
+            '.bo-row[data-category="torrent"] [data-bo="icon"]{background:linear-gradient(145deg,#54d88a,#009b61);}' +
+            '.bo-row[data-category="trailer"] [data-bo="icon"]{background:linear-gradient(145deg,#ff7567,#dd2246);}' +
+            '.bo-row[data-category="book"] [data-bo="icon"],.bo-row[data-category="shots"] [data-bo="icon"]{background:linear-gradient(145deg,#ad88ff,#7046dc);}' +
+            '.bo-row[data-category="subscribe"] [data-bo="icon"]{background:linear-gradient(145deg,#ffbf48,#de7313);}' +
+            '.bo-row[data-category="reaction"] [data-bo="icon"]{background:linear-gradient(145deg,#ff7da8,#d52b79);}' +
+            '.bo-row[data-category="folder"] [data-bo="icon"]{background:linear-gradient(145deg,#55d6fc,#087fae);}' +
+            '.bo-modal .bo-row [data-bo="icon"].bo-custom{background:#22252b;}' +
+            '.bo-row [data-bo="name"],.bo-row .bo-folder-title{flex:1;min-width:0;margin:0 .18em 0 .42em;padding:0 .55em;}' +
+            '.bo-row .bo-name{flex:1;min-width:0;font-size:1.07em;line-height:1.3;font-weight:500;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+            '.bo-row .bo-count{color:#c4cbd6;}' +
+            '.bo-row [data-bo="name"] svg{color:#c9cfda;margin-left:.25em;width:1em;height:1em;}' +
+            '.bo-row [data-bo="color"]{width:2.45em;border-radius:50%;color:#d1d8e5;}' +
+            '.bo-row [data-bo="mode"]{width:8.6em;padding:0 .52em;margin:0 .6em 0 .25em;justify-content:space-between;color:#dbe4f3;}' +
+            '.bo-row [data-bo="mode"] span{font-size:.83em;line-height:1.2;font-weight:450;}' +
+            '.bo-row [data-bo="mode"] svg{width:.92em;height:.92em;opacity:.78;}' +
+            '.bo-arrows{border-radius:2em;background:rgba(255,255,255,.09);}' +
+            '.bo-arrows:before{content:"";height:1em;width:1px;background:rgba(255,255,255,.18);order:1;}' +
+            '.bo-arrows [data-bo]{border-radius:2em;width:2.48em;height:2.26em;}' +
+            '.bo-arrows [data-bo="down"]{order:2;}' +
+            '.bo-row:first-child [data-bo="up"] svg,.bo-row:last-child [data-bo="down"] svg{opacity:.36;}' +
+            '.bo-row [data-bo="visible"],.bo-row [data-bo="remove"]{width:3.45em;margin-left:.55em;border-radius:2em;}' +
+            '.bo-row [data-bo="remove"]{color:#ffaaa6;}' +
+            '.bo-row [data-bo="visible"] span{width:2.55em;height:1.5em;border-radius:2em;position:relative;background:#28b963;}' +
+            '.bo-row [data-bo="visible"] span:before{content:"";position:absolute;top:.15em;left:.15em;background:white;width:1.2em;height:1.2em;border-radius:50%;box-shadow:0 .1em .24em rgba(0,0,0,.25);transform:translateX(1.05em);transition:transform .16s ease-out;}' +
+            '.bo-row.item-hidden [data-bo="visible"] span{background:#767b86;}' +
+            '.bo-row.item-hidden [data-bo="visible"] span:before{transform:translateX(0);}' +
+            '.bo-row.item-hidden .bo-name{text-decoration:line-through;opacity:.7;}' +
+            '.bo-modal .buttons-order-actions{margin-top:.8em;}' +
+            '.buttons-order-actions .bo-action{flex:1;text-align:center;background:rgba(255,255,255,.08);font-weight:550;font-size:.94em;line-height:1.25;min-height:3em;height:auto;padding:.55em;}' +
+            '.buttons-order-actions [data-bo="reset"]{color:#ffb0aa;}' +
+            '.buttons-order-actions [data-bo="save"]{background:#0064d7;margin-left:.55em;}' +
+            '.buttons-order-wrap__footer{font-size:.76em;color:#bec5d0;margin:.9em 0 .3em;text-align:center;}' +
+            '.bo-row:has(.focus){background:rgba(255,255,255,.085);border-radius:1em;}' +
+            '.bo-modal .bo-action.focus:not([data-bo="icon"]){background:white;color:#191a20;box-shadow:0 .15em .38em rgba(0,0,0,.18);}' +
+            '.bo-modal .bo-action.focus svg,.bo-tools .bo-action.focus span{color:inherit;}' +
+            '.bo-modal .bo-row [data-bo="icon"].focus{box-shadow:0 0 0 .16em white,0 0 0 .25em #378aff;transform:scale(1.04);}' +
+            '.bo-modal .icon-picker-item.focus,.bo-modal .icon-color-item.focus{box-shadow:inset 0 0 0 .16em white;outline:0;transform:scale(1.06);}' +
+            '.bo-modal .icon-color-grid,.bo-modal .icon-picker-grid{padding:.3em;}' +
+            '.bo-modal .icon-color-item.active{outline:0;box-shadow:0 0 0 2px #339afe;}' +
+            '.bo-modal .icon-color-dot-preview{box-shadow:0 0 0 1px rgba(30,34,43,.28);}' +
+            '.bo-modal .icon-color-item.active:after{content:"";width:.55em;height:.55em;position:absolute;box-shadow:0 0 0 2px #16171a;border-radius:50%;background:white;}' +
+            '.bo-modal .icon-color-item.focus{box-shadow:0 0 0 .18em white;}' +
+            '@media(max-width:720px),(pointer:coarse) and (max-height:480px){' +
+            'body .modal.bo-modal .modal__content{padding:.85em;font-size:16px;max-width:96%;}' +
+            '.bo-row:before{display:none;}' +
+            '.bo-row+.bo-row:after{left:3.8em;}' +
+            '.bo-row{padding:.5em .4em .5em .65em;}' +
+            '.bo-modal .bo-row .bo-action{min-height:44px;min-width:44px;}' +
+            '.bo-done{min-height:44px;}' +
+            '}' +
+            '@media(max-width:610px){' +
+            '.bo-tools{flex-wrap:wrap;}' +
+            '.bo-tools .bo-action{flex:1;min-height:44px;height:auto;padding:.5em .24em;text-align:center;}' +
+            '.bo-tools .bo-action span,.bo-tools .bo-action strong{font-size:.83em;}' +
+            '.bo-tools .bo-action[data-bo="mode"]{flex:1 1 100%;flex-direction:row;align-items:center;justify-content:space-between;margin:.42em 0 0;padding:0 2.25em 0 .7em;}' +
+            '.bo-tools [data-bo="mode"] span{margin:0;}' +
+            '.bo-tools [data-bo="mode"] svg{top:.8em;}' +
+            '.bo-row{flex-wrap:wrap;padding:.4em .45em;}' +
+            '.bo-row:before{display:block;content:"";order:2;flex:0 0 100%;height:0;}' +
+            '.bo-row+.bo-row:after{left:.75em;}' +
+            '.bo-row .bo-name{font-size:1em;white-space:normal;overflow-wrap:break-word;word-break:break-word;}' +
+            '.bo-row [data-bo="name"],.bo-row .bo-folder-title{margin:0 .15em;height:auto;padding:.4em;}' +
+            '.bo-row [data-bo="visible"],.bo-row [data-bo="remove"]{order:1;margin-left:.1em;}' +
+            '.bo-row [data-bo="mode"]{order:2;flex:1 0 48%;margin:0 .4em 0 0;}' +
+            '.bo-row .bo-arrows{order:3;margin-left:auto;}' +
+            '.bo-row[data-category="folder"] .bo-folder-title{min-width:0;}' +
+            '.bo-row [data-bo="color"]{width:44px;}' +
+            '.bo-row [data-bo="icon"]{width:44px;}' +
+            '.bo-modal .modal__title{font-size:1.28em;}' +
+            '.bo-modal .modal__head{margin:.25em .2em 1em;}' +
+            '.bo-note{font-size:.76em;}' +
+            '}' +
+            '@media(max-width:480px){' +
+            'body .modal.bo-modal .modal__content{max-width:100%;margin-top:auto;border-radius:1.5em 1.5em 0 0;padding-bottom:calc(1em + env(safe-area-inset-bottom));}' +
+            '.bo-modal .modal__body .scroll .scroll__content{max-height:calc(84vh - 7em)!important;}' +
+            '}' +
+            '@media(max-height:480px){' +
+            '.bo-note{display:none;}' +
+            '.bo-modal .modal__body .scroll .scroll__content{max-height:calc(92vh - 5.8em)!important;}' +
+            '}' +
+            '@media(prefers-reduced-motion:reduce){' +
+            'body .modal.bo-modal .modal__content,.bo-modal .scroll__body,.bo-modal .selector,.bo-row [data-bo="visible"] span:before{animation:none!important;transition:none!important;}' +
+            '.bo-modal .selector{transform:none!important;}' +
+            '}' +
+            '@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){' +
+            'body .modal.bo-modal .modal__content{background:#191a20;-webkit-backdrop-filter:none;backdrop-filter:none;border-color:#a6afbf;}' +
+            '}' +
+            '.bo-modal .icon-picker-wrap { width: 100%; max-width: 26em; margin: 0 auto; box-sizing: border-box; }' +
+            '.bo-modal .icon-color-wrap { width: 100%; max-width: 26em; margin: 0 auto; box-sizing: border-box; }' +
+            '.bo-modal .icon-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.2em, 1fr)); gap: 0.5em; margin-top: 0.8em; }' +
+            '.bo-modal .icon-picker-item { height: 3.5em; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.06); border-radius: 0.8em; }' +
+            '.bo-modal .icon-picker-item svg { width: 1.6em !important; height: 1.6em !important; }' +
+            '.bo-modal .icon-picker-item.focus { color:#191a20; }' +
+            '.bo-modal .icon-picker-item.active { box-shadow: 0 0 0 2px #339afe inset; }' +
+            '.bo-modal .icon-picker-grid .icon-picker-item--more { height: 3.5em !important; min-height: 3.5em; max-height: 3.5em; padding: 0 !important; }' +
+            '.bo-modal .icon-picker-item--more svg { width: 1.6em !important; height: 1.6em !important; }' +
+            '.bo-modal .icon-picker-default { margin-bottom: 0.7em; }' +
+            '.bo-modal .icon-color-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.2em, 1fr)); gap: 0.6em; margin-top: 0.9em; }' +
+            '.bo-modal .icon-color-item { width: 2.3em; height: 2.3em; border-radius: 50%; display: flex; align-items: center; justify-content: center; }' +
+            '.bo-modal .icon-color-item.focus { outline: 3px solid rgba(255,255,255,0.9); outline-offset: 2px; }' +
+            '.bo-modal .icon-color-item.active { outline: 3px solid #339afe; outline-offset: 2px; }' +
+            '.bo-modal .icon-color-dot { width: 2.1em; height: 2.1em; border-radius: 50%; }' +
+            '.bo-modal .icon-color-dot-preview { width: 1.8em; height: 1.8em; border-radius: 50%; background: rgba(255,255,255,0.6); border: 2px solid rgba(255,255,255,0.8); }' +
+            '.bo-modal .icon-color-hex .menu-edit-list__value { margin-left: auto; opacity: 0.65; }' +
             '' +
             '/* Режим 1: Стандартний (іконка, текст при наведенні) */' +
             '.full-start__button.button-mode-1 .text-wrapper { display: none !important; }' +
