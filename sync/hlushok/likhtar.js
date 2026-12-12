@@ -1,3 +1,77 @@
+(function () {
+    'use strict';
+    if (window.KinoHubUaflixBadge) return;
+
+    var host = 'http://lampaua.mooo.com';
+    var pending = Object.create(null);
+    var queue = [];
+    var active = 0;
+
+    function identity() {
+        var email = Lampa.Storage.get('account_email', '');
+        var uid = Lampa.Storage.get('lampac_unic_id', '');
+        var key = Lampa.Storage.get('aesgcmkey', '');
+        return { email: email, uid: uid, key: key, id: JSON.stringify([email, uid, key]) };
+    }
+
+    function pump() {
+        if (active >= 2 || !queue.length) return;
+        var task = queue.shift();
+        var xhr = new XMLHttpRequest();
+        var done = false;
+        active++;
+
+        function finish(found) {
+            if (done) return;
+            done = true;
+            active--;
+            delete pending[task.id];
+            var available = found && identity().id === task.account.id;
+            task.callbacks.forEach(function (callback) {
+                try { callback(available); } catch (_) {}
+            });
+            pump();
+        }
+
+        var remaining = task.until - Date.now();
+        if (remaining <= 0 || identity().id !== task.account.id) return finish(false);
+        try {
+            xhr.open('GET', task.url, true);
+            xhr.timeout = remaining;
+            if (task.account.key) xhr.setRequestHeader('X-Kit-AesGcm', task.account.key);
+            xhr.onload = function () {
+                var data;
+                try { data = JSON.parse(xhr.responseText); } catch (_) {}
+                finish(xhr.status === 200 && !!data && data.available === true);
+            };
+            xhr.onerror = xhr.ontimeout = xhr.onabort = function () { finish(false); };
+            xhr.send();
+        } catch (_) { finish(false); }
+    }
+
+    window.KinoHubUaflixBadge = function (movie, callback) {
+        if (!movie) return callback(false);
+        var title = String(movie.title || movie.name || '').trim();
+        var original = String(movie.original_title || movie.original_name || '').trim();
+        var year = String(movie.release_date || movie.first_air_date || movie.year || '').slice(0, 4);
+        if (!/^\d{4}$/.test(year) || (!title && !original)) return callback(false);
+        var account = identity();
+        if (!account.uid && !account.email) return callback(false);
+        var id = JSON.stringify([account.id, title.toUpperCase(), original.toUpperCase(), year]);
+        if (pending[id]) { pending[id].callbacks.push(callback); return; }
+        if (queue.length >= 12) return callback(false);
+        var url = host + '/lite/kh_uaflix/availability?title=' + encodeURIComponent(title) +
+            '&original_title=' + encodeURIComponent(original) + '&year=' + year;
+        if (account.email) url += '&account_email=' + encodeURIComponent(account.email);
+        if (account.uid) url += '&uid=' + encodeURIComponent(account.uid);
+        var task = { id: id, url: url, account: account, until: Date.now() + 5500, callbacks: [callback] };
+        pending[id] = task;
+        queue.push(task);
+        pump();
+    };
+})();
+
+;
 /**
  * Модифікація головної сторінки Lampa для проєкту BazarNet | LampaUa.
  * Містить кастомні ряди, стрімінги, підписки на студії та блок кіноогляду.
@@ -3094,7 +3168,6 @@
     // =================================================================
     function initMarksJacRed() {
         var _jacredCache = {};
-        var _uafixCache = {};
         var _cardObserverStarted = false;
 
         function isPluginEnabled(plugin) {
@@ -3289,55 +3362,9 @@
             });
         }
 
-        function checkUafixBandera(movie, callback) {
-            var title = movie.title || movie.name || '';
-            var origTitle = movie.original_title || movie.original_name || '';
-            var imdbId = movie.imdb_id || '';
-            var type = movie.name ? 'series' : 'movie';
-
-            var url = 'https://banderabackend.lampame.v6.rocks/api/v2/search?source=uaflix';
-            if (title) url += '&title=' + encodeURIComponent(title);
-            if (origTitle) url += '&original_title=' + encodeURIComponent(origTitle);
-            if (imdbId) url += '&imdb_id=' + encodeURIComponent(imdbId);
-            url += '&type=' + type;
-
-            var network = new Lampa.Reguest();
-            network.timeout(5000);
-            network.silent(url, function (json) {
-                callback(json && json.ok && json.items && json.items.length > 0);
-            }, function () {
-                callback(null);
-            });
-        }
-
-        function checkUafixDirect(movie, callback) {
-            var query = movie.original_title || movie.original_name || movie.title || movie.name || '';
-            if (!query) return callback(false);
-
-            var searchUrl = 'https://uafix.net/index.php?do=search&subaction=search&story=' + encodeURIComponent(query);
-            fetchWithProxy(searchUrl, function (err, html) {
-                if (err || !html) return callback(false);
-                var hasResults = html.indexOf('знайдено') >= 0 && html.indexOf('0 відповідей') < 0;
-                callback(hasResults);
-            });
-        }
-
         function checkUafix(movie, callback) {
-            if (!movie || !movie.id) return callback(false);
-            var key = 'uafix_' + movie.id;
-            if (_uafixCache[key] !== undefined) return callback(_uafixCache[key]);
-
-            checkUafixBandera(movie, function (result) {
-                if (result !== null) {
-                    _uafixCache[key] = result;
-                    callback(result);
-                } else {
-                    checkUafixDirect(movie, function (found) {
-                        _uafixCache[key] = found;
-                        callback(found);
-                    });
-                }
-            });
+            if (!window.KinoHubUaflixBadge) return callback(false);
+            window.KinoHubUaflixBadge(movie, callback);
         }
 
         function processCards(scopeNodes) {
@@ -3438,15 +3465,11 @@
             getBestJacred(movie, function (data) {
                 var bestData = data || { empty: true };
 
-                // Якщо на Jacred немає укр доріжки, або взагалі немає релізу, шукаємо на Uaflix/UaKino
+                // KH.Uaflix підтверджує наявність, а не роздільну здатність.
                 if (!bestData.ukr) {
                     checkUafix(movie, function (hasUafix) {
                         if (hasUafix) {
-                            if (bestData.empty) bestData = { empty: false, resolution: 'FHD', hdr: false };
-                            bestData.ukr = true; // За правилом: якщо є на uafix, ставимо UA і 1080p
-                            if (!bestData.resolution || bestData.resolution === 'SD' || bestData.resolution === 'HD') {
-                                bestData.resolution = 'FHD';
-                            }
+                            bestData = Object.assign({}, bestData, { empty: false, ukr: true });
                         }
                         renderBadges(marksContainer, bestData, movie);
                     });
@@ -3651,11 +3674,7 @@
                     if (!bestData.ukr) {
                         checkUafix(movie, function (hasUafix) {
                             if (hasUafix) {
-                                if (bestData.empty) bestData = { empty: false, resolution: 'FHD', hdr: false };
-                                bestData.ukr = true;
-                                if (!bestData.resolution || bestData.resolution === 'SD' || bestData.resolution === 'HD') {
-                                    bestData.resolution = 'FHD';
-                                }
+                                bestData = Object.assign({}, bestData, { empty: false, ukr: true });
                             }
                             if (!bestData.empty) renderInfoRowBadges(posterBadges, bestData);
                         });
@@ -3677,11 +3696,7 @@
                     if (!bestData.ukr) {
                         checkUafix(movie, function (hasUafix) {
                             if (hasUafix) {
-                                if (bestData.empty) bestData = { empty: false, resolution: 'FHD', hdr: false };
-                                bestData.ukr = true;
-                                if (!bestData.resolution || bestData.resolution === 'SD' || bestData.resolution === 'HD') {
-                                    bestData.resolution = 'FHD';
-                                }
+                                bestData = Object.assign({}, bestData, { empty: false, ukr: true });
                             }
                             if (!bestData.empty) renderInfoRowBadges(qualityRow, bestData);
                         });
