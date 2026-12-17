@@ -4,6 +4,15 @@
     if (window.plugin_custom_buttons_ready) return;
     window.plugin_custom_buttons_ready = true;
 
+    // версия модуля — показывается в Настройки → SURS → «Версия SURS».
+    // При выкладке новой версии менять номер и дату.
+    window.surs_versions = window.surs_versions || {};
+    window.surs_versions.nav = {
+        version: '3.2.1',
+        date: '17.12.2026',
+        src: (document.currentScript && document.currentScript.src) || ''
+    };
+
     var ROW_NAME = 'surs_buttons';
     var NAV_WAIT_MAX = 3000;
 
@@ -298,10 +307,16 @@
             name: ROW_NAME,
             title: Lampa.Lang.translate('surs_buttons_title'),
             screen: ['main', 'surs'],
-            // метка для ядра SURS: ряд кнопок всегда первым
+            // метка для ядра SURS: ряд кнопок всегда первым.
+            // Каждый раз новая функция: свежая Lampa помечает загрузчик ряда (part_taken)
+            // прямо на функции и при следующей сборке главной пропускает помеченный —
+            // с общим buildRow ряд кнопок пропадал после «Главная» / Home.
             call: function () {
-                buildRow.__surs_nav = true;
-                return buildRow;
+                var row = function (call) {
+                    return buildRow(call);
+                };
+                row.__surs_nav = true;
+                return row;
             }
         });
 
