@@ -5,7 +5,7 @@
     if (window.__uacomments_plugin_started) return;
     window.__uacomments_plugin_started = true;
 
-    var UACOMMENTS_VERSION = '2.1.0';
+    var UACOMMENTS_VERSION = '2.5.2';
 
     //  Модифікація команди BazarNet | LampaUa.
     // Плагін збирає українські коментарі через серверний API Lampac (lite/uacomments/fetch).
@@ -29,6 +29,8 @@
         active: false,
         root: null,
         list: [],
+        groups: { comments: [], reviews: [] },
+        tab: 'comments',
         index: 0,
         prevController: '',
         hideTimer: 0
@@ -41,11 +43,21 @@
         status_searching: { uk: 'Шукаємо коментарі...', en: 'Searching comments...', ru: 'Ищем комментарии...' },
         status_not_found: { uk: 'Коментарів не знайдено', en: 'Comments not found', ru: 'Комментарии не найдены' },
         button_comments: { uk: 'Коментарі', en: 'Comments', ru: 'Комментарии' },
+        tab_reviews: { uk: 'Рецензії', en: 'Reviews', ru: 'Рецензии' },
+        no_reviews: { uk: 'Рецензій не знайдено', en: 'No reviews found', ru: 'Рецензии не найдены' },
         read_full: { uk: 'Читати повністю', en: 'Read full', ru: 'Читать полностью' },
         user: { uk: 'Користувач', en: 'User', ru: 'Пользователь' },
         critic: { uk: 'Критик', en: 'Critic', ru: 'Критик' },
         source_default: { uk: 'Джерело', en: 'Source', ru: 'Источник' },
         source_kb_review: { uk: 'KinoBaza: рецензія', en: 'KinoBaza review', ru: 'KinoBaza: рецензия' },
+        source_kinowar_review: { uk: 'Kinowar: рецензія', en: 'Kinowar review', ru: 'Kinowar: рецензия' },
+        source_tmdb_review: { uk: 'TMDB: рецензія', en: 'TMDB review', ru: 'TMDB: рецензия' },
+        source_tmdb_en: { uk: 'TMDB: рецензія англійською', en: 'TMDB: English review', ru: 'TMDB: рецензия на английском' },
+        translate_review: { uk: 'Перекласти', en: 'Translate', ru: 'Перевести' },
+        translating: { uk: 'Перекладаю…', en: 'Translating…', ru: 'Перевожу…' },
+        translation_busy: { uk: 'Перекладач зайнятий або тимчасово досягнуто ліміту. Спробуйте пізніше', en: 'The translator is busy or its limit has been reached. Try again later', ru: 'Переводчик занят или временно достигнут лимит. Попробуйте позже' },
+        translation_unavailable: { uk: 'Переклад зараз недоступний', en: 'Translation is unavailable', ru: 'Перевод сейчас недоступен' },
+        translated: { uk: 'Автоматичний переклад', en: 'Automatic translation', ru: 'Автоматический перевод' },
         about_description: {
             uk: 'UA Comments: збір і відображення коментарів у картці фільму з українських джерел.',
             en: 'UA Comments: collects and displays comments in the movie card from Ukrainian sources.',
@@ -54,8 +66,10 @@
         settings_sources: { uk: 'Джерела коментарів', en: 'Comment Sources', ru: 'Источники комментариев' },
         settings_viewer_style: { uk: 'Оформлення вікна перегляду', en: 'Viewer Appearance', ru: 'Оформление окна просмотра' },
 
-        use_uakino: { uk: 'UaKino', en: 'UaKino', ru: 'UaKino' },
-        use_uakino_desc: { uk: 'Шукати коментарі на uakino.best', en: 'Search comments on uakino.best', ru: 'Искать комментарии на uakino.best' },
+        use_kinowar: { uk: 'Kinowar', en: 'Kinowar', ru: 'Kinowar' },
+        use_kinowar_desc: { uk: 'Шукати рецензії на kinowar.com', en: 'Search reviews on kinowar.com', ru: 'Искать рецензии на kinowar.com' },
+        use_tmdb: { uk: 'TMDB', en: 'TMDB', ru: 'TMDB' },
+        use_tmdb_desc: { uk: 'Рецензії TMDB за ID фільму чи серіалу', en: 'TMDB reviews by movie or series ID', ru: 'Рецензии TMDB по ID фильма или сериала' },
         use_uaflix: { uk: 'UAFlix', en: 'UAFlix', ru: 'UAFlix' },
         use_uaflix_desc: { uk: 'Шукати коментарі на uafix.net', en: 'Search comments on uafix.net', ru: 'Искать комментарии на uafix.net' },
         use_uaserials: { uk: 'UASerials', en: 'UASerials', ru: 'UASerials' },
@@ -156,8 +170,11 @@
         var title = movie.title || movie.name || '';
         var original = movie.original_title || movie.original_name || '';
         var year = movieYear(movie) || '';
+        var tmdbId = parseInt(movie.id, 10) || 0;
+        var mediaType = movie.first_air_date || (!movie.title && movie.name) ? 'tv' : 'movie';
         var sources = [];
-        if (getBool('uacom_src_uakino', true)) sources.push('uakino');
+        if (getBool('uacom_src_kinowar', true)) sources.push('kinowar');
+        if (getBool('uacom_src_tmdb', true)) sources.push('tmdb');
         if (getBool('uacom_src_uaflix', true)) sources.push('uaflix');
         if (getBool('uacom_src_uaserials', true)) sources.push('uaserials');
         if (getBool('uacom_src_kinobaza', true)) sources.push('kinobaza');
@@ -168,10 +185,11 @@
         if (title) params.push('title=' + encodeURIComponent(title));
         if (original && original.toLowerCase() !== title.toLowerCase()) params.push('original_title=' + encodeURIComponent(original));
         if (year) params.push('year=' + encodeURIComponent(year));
+        if (tmdbId > 0) { params.push('tmdb_id=' + tmdbId); params.push('media_type=' + mediaType); }
         params.push('sources=' + encodeURIComponent(sources.join(',')));
 
         var url = backendUrl() + '?' + params.join('&');
-        var cacheKey = [imdb, title, original, year, sources.join(',')].join('|').toLowerCase();
+        var cacheKey = [imdb, title, original, year, tmdbId, mediaType, sources.join(',')].join('|').toLowerCase();
         var memo = fetchMemo[cacheKey];
         if (memo && memo.expires > Date.now()) { done(memo.list.slice()); return; }
         if (fetchPending[cacheKey]) { fetchPending[cacheKey].push(done); return; }
@@ -274,7 +292,7 @@
             '</div>'
         );
 
-        state.button.on('hover:enter click', function () {
+        state.button.on('hover:enter', function () {
             if (!state.active) return;
             if (state.loading) {
                 notify(t('status_searching'));
@@ -324,8 +342,10 @@
         }, 250);
     }
 
-    function sourceLabel(source, isReview) {
+    function sourceLabel(source, isReview, language) {
         if (source === 'KinoBaza' && isReview) return t('source_kb_review');
+        if (source === 'Kinowar' && isReview) return t('source_kinowar_review');
+        if (source === 'TMDB' && isReview) return t(language === 'en' ? 'source_tmdb_en' : 'source_tmdb_review');
         return source || t('source_default');
     }
 
@@ -370,13 +390,33 @@
 
     function drawViewer() {
         if (!Viewer.active || !Viewer.root) return;
+        Viewer.list = Viewer.groups[Viewer.tab] || [];
+        Viewer.index = Math.max(0, Math.min(Viewer.index, Viewer.list.length - 1));
         var current = Viewer.list[Viewer.index] || {};
-        Viewer.root.find('.uac-viewer-title').text(sourceLabel(current.source, current.isReview));
-        Viewer.root.find('.uac-viewer-author').text(current.author || t('user'));
-        Viewer.root.find('.uac-viewer-counter').text((Viewer.index + 1) + ' / ' + Viewer.list.length);
-        Viewer.root.find('.uac-viewer-text').html(safeTextToHtml(current.text || ''));
+        Viewer.root.find('.uac-viewer-title').text(Viewer.list.length ? (current.translatedText ? t('source_tmdb_review') + ' · ' + t('translated') : sourceLabel(current.source, current.isReview, current.language)) : '');
+        Viewer.root.find('.uac-viewer-author').text(Viewer.list.length ? (current.author || t('user')) : '');
+        Viewer.root.find('.uac-viewer-counter').text((Viewer.list.length ? Viewer.index + 1 : 0) + ' / ' + Viewer.list.length);
+        Viewer.root.find('.uac-viewer-text').html(safeTextToHtml(Viewer.list.length ? current.translatedText || current.text || '' : t(Viewer.tab === 'reviews' ? 'no_reviews' : 'status_not_found'))).scrollTop(0);
+        Viewer.root.find('.uac-viewer-translate').text(t(current.translating ? 'translating' : 'translate_review')).toggle(!!(current.source === 'TMDB' && current.language === 'en' && current.reviewId && !current.translatedText));
+        Viewer.root.find('.uac-tab-comments').text(t('button_comments') + ' (' + Viewer.groups.comments.length + ')').toggleClass('selected', Viewer.tab === 'comments');
+        Viewer.root.find('.uac-tab-reviews').text(t('tab_reviews') + ' (' + Viewer.groups.reviews.length + ')').toggleClass('selected', Viewer.tab === 'reviews');
         Viewer.root.find('.uac-viewer-left').toggleClass('active', Viewer.index > 0);
         Viewer.root.find('.uac-viewer-right').toggleClass('active', Viewer.index < Viewer.list.length - 1);
+    }
+
+    function selectViewerTab(tab) {
+        if (!Viewer.active || (tab !== 'comments' && tab !== 'reviews')) return;
+        Viewer.tab = tab;
+        Viewer.index = 0;
+        drawViewer();
+    }
+
+    function focusViewerControl(direction) {
+        if (!Viewer.root) return;
+        var controls = Viewer.root.find('.uac-viewer-controls .selector:visible');
+        var focused = controls.index(controls.filter('.focus').first());
+        var next = Math.max(0, Math.min(controls.length - 1, (focused < 0 ? 0 : focused) + direction));
+        if (controls[next]) Lampa.Controller.collectionFocus(controls[next], Viewer.root);
     }
 
     // Мобільні жести: вліво/вправо — наступний/попередній коментар,
@@ -457,20 +497,26 @@
         closeViewer();
 
         Viewer.active = true;
-        Viewer.list = list || [];
-        Viewer.index = index || 0;
+        var allItems = list || [];
+        Viewer.groups = {
+            comments: allItems.filter(function (item) { return !item.isReview; }),
+            reviews: allItems.filter(function (item) { return !!item.isReview; })
+        };
+        Viewer.tab = 'comments';
+        Viewer.list = Viewer.groups.comments;
+        Viewer.index = 0;
         Viewer.prevController = '';
 
         try {
             Viewer.prevController = (Lampa.Controller.enabled() || {}).name || '';
         } catch (e) {}
 
+        var isTizen4 = /Tizen[\s\/]*4(?:\.|[\s;)]|$)/i.test((window.navigator && window.navigator.userAgent) || '');
         Viewer.root = $(
-            '<div class="uac-viewer-overlay">' +
+            '<div class="uac-viewer-overlay' + (isTizen4 ? ' uac-tizen4' : '') + '">' +
                 '<div class="uac-viewer-modal">' +
                     '<div class="uac-viewer-head">' +
                         '<div class="uac-viewer-leftside">' +
-                            '<div class="uac-viewer-arrow uac-viewer-left">&#9664;</div>' +
                             '<div class="uac-viewer-meta">' +
                                 '<div class="uac-viewer-title"></div>' +
                                 '<div class="uac-viewer-author"></div>' +
@@ -478,7 +524,17 @@
                         '</div>' +
                         '<div class="uac-viewer-rightside">' +
                             '<div class="uac-viewer-counter"></div>' +
-                            '<div class="uac-viewer-arrow uac-viewer-right">&#9654;</div>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="uac-viewer-controls">' +
+                        '<div class="uac-viewer-tabs">' +
+                            '<div class="uac-viewer-tab uac-tab-comments selector"></div>' +
+                            '<div class="uac-viewer-tab uac-tab-reviews selector"></div>' +
+                        '</div>' +
+                        '<div class="uac-viewer-actions">' +
+                            '<div class="uac-viewer-tab uac-viewer-translate selector" style="display:none"></div>' +
+                            '<div class="uac-viewer-arrow uac-viewer-left selector">&#9664;</div>' +
+                            '<div class="uac-viewer-arrow uac-viewer-right selector">&#9654;</div>' +
                             '<div class="uac-viewer-close selector">&#10005;</div>' +
                         '</div>' +
                     '</div>' +
@@ -494,16 +550,46 @@
             if (Viewer.root) Viewer.root.addClass('show');
         }, 10);
 
-        Viewer.root.find('.uac-viewer-close').on('hover:enter click', function () {
+        Viewer.root.find('.uac-viewer-close').on('hover:enter', function () {
             closeViewer();
         });
-        Viewer.root.find('.uac-viewer-left').on('click', function () {
+        Viewer.root.find('.uac-tab-comments').on('hover:enter', function () { selectViewerTab('comments'); });
+        Viewer.root.find('.uac-tab-reviews').on('hover:enter', function () { selectViewerTab('reviews'); });
+        Viewer.root.find('.uac-viewer-translate').on('hover:enter', function () {
+            var item = Viewer.list[Viewer.index];
+            if (!item || !item.reviewId || item.translating) return;
+            item.translating = true;
+            var button = Viewer.root.find('.uac-viewer-translate');
+            button.text(t('translating'));
+            var started = Date.now();
+            function finishTranslation(error) {
+                item.translating = false;
+                if (error) notify(t(error));
+                if (Viewer.active && Viewer.list[Viewer.index] === item) drawViewer();
+            }
+            function pollTranslation() {
+                if (Date.now() - started > 160000) return finishTranslation('translation_unavailable');
+                $.ajax({ url: backendUrl().replace(/\/fetch$/, '/translate'), method: 'POST', data: { review_id: item.reviewId }, dataType: 'json', timeout: 10000,
+                    success: function (response) {
+                        if (response && response.status === 'pending') return setTimeout(pollTranslation, 2500);
+                        if (response && response.status === 'ok' && response.text) {
+                            item.translatedText = response.text;
+                            return finishTranslation();
+                        }
+                        finishTranslation(response && response.status === 'busy' ? 'translation_busy' : 'translation_unavailable');
+                    },
+                    error: function () { finishTranslation('translation_unavailable'); }
+                });
+            }
+            pollTranslation();
+        });
+        Viewer.root.find('.uac-viewer-left').on('hover:enter', function () {
             if (Viewer.index > 0) {
                 Viewer.index--;
                 drawViewer();
             }
         });
-        Viewer.root.find('.uac-viewer-right').on('click', function () {
+        Viewer.root.find('.uac-viewer-right').on('hover:enter', function () {
             if (Viewer.index < Viewer.list.length - 1) {
                 Viewer.index++;
                 drawViewer();
@@ -514,7 +600,7 @@
             Lampa.Controller.add('uac_viewer', {
                 toggle: function () {
                     Lampa.Controller.collectionSet(Viewer.root);
-                    Lampa.Controller.collectionFocus(Viewer.root.find('.uac-viewer-close')[0], Viewer.root);
+                    Lampa.Controller.collectionFocus(Viewer.root.find('.uac-tab-comments')[0], Viewer.root);
                 },
                 up: function () {
                     var box = Viewer.root.find('.uac-viewer-text');
@@ -525,16 +611,10 @@
                     box.scrollTop(box.scrollTop() + 180);
                 },
                 left: function () {
-                    if (Viewer.index > 0) {
-                        Viewer.index--;
-                        drawViewer();
-                    }
+                    focusViewerControl(-1);
                 },
                 right: function () {
-                    if (Viewer.index < Viewer.list.length - 1) {
-                        Viewer.index++;
-                        drawViewer();
-                    }
+                    focusViewerControl(1);
                 },
                 back: function () {
                     closeViewer();
@@ -592,6 +672,11 @@
             '.uac-viewer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.008));border-bottom:1px solid rgba(255,255,255,.06)}' +
             '.uac-viewer-leftside{display:flex;align-items:center;gap:12px;min-width:0;flex:1}' +
             '.uac-viewer-rightside{display:flex;align-items:center;gap:10px;flex-shrink:0}' +
+            '.uac-viewer-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border-bottom:1px solid rgba(255,255,255,.06)}' +
+            '.uac-viewer-tabs,.uac-viewer-actions{display:flex;align-items:center;gap:8px}' +
+            '.uac-viewer-tab{padding:10px 14px;border-radius:13px;background:rgba(255,255,255,.05);color:rgba(255,255,255,.65);cursor:pointer;white-space:nowrap}' +
+            '.uac-viewer-tab.selected{background:rgba(255,255,255,.16);color:#fff}' +
+            '.uac-viewer-tab.focus,.uac-viewer-arrow.focus,.uac-viewer-close.focus{outline:2px solid #fff;outline-offset:2px}' +
             '.uac-viewer-arrow{width:42px;height:42px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.08);color:#8c8f9a;cursor:pointer;user-select:none;transition:all .25s cubic-bezier(.4,0,.2,1);border:1px solid rgba(255,255,255,.1)}' +
             '.uac-viewer-arrow.active{color:#fff;border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.12)}' +
             '.uac-viewer-arrow.active:hover{transform:scale(1.04)}' +
@@ -609,12 +694,17 @@
             '.uac-viewer-text::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.5)}' +
             '.uac-viewer-swipe-handle{display:none;height:24px;flex:0 0 24px;align-items:center;justify-content:center;touch-action:none}' +
             '.uac-viewer-swipe-handle span{display:block;width:44px;height:4px;border-radius:4px;background:rgba(255,255,255,.28)}' +
+            '.uac-viewer-overlay.uac-tizen4{top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.72)}' +
+            '.uac-tizen4 .uac-viewer-modal{width:720px;width:var(--uac-viewer-width,720px);background:rgba(22,30,38,.96);animation:none}' +
+            '.uac-tizen4 .uac-viewer-tabs> * + *, .uac-tizen4 .uac-viewer-actions> * + *{margin-left:8px}' +
             '@media (max-width:900px){.uac-viewer-overlay{padding:10px}.uac-viewer-modal{height:90vh;border-radius:26px}}' +
             '@media (hover:none) and (pointer:coarse) and (max-width:900px){' +
                 '.uac-viewer-overlay{align-items:flex-end;padding:8px;padding-bottom:max(8px,env(safe-area-inset-bottom))}' +
                 '.uac-viewer-modal{width:100%;max-width:100%;height:92vh;height:92dvh;border-radius:26px;touch-action:pan-y}' +
                 '.uac-viewer-arrow{display:none}' +
                 '.uac-viewer-head{padding:14px 16px}' +
+                '.uac-viewer-controls{padding:10px 16px;gap:6px}' +
+                '.uac-viewer-tab{padding:9px 10px;font-size:.85em}' +
                 '.uac-viewer-text{padding:24px 20px}' +
                 '.uac-viewer-swipe-handle{display:flex}' +
             '}';
@@ -682,7 +772,8 @@
 
         addTitle('uac_title_sources', t('settings_sources'));
 
-        addTrigger('uacom_src_uakino', t('use_uakino'), t('use_uakino_desc'), true);
+        addTrigger('uacom_src_kinowar', t('use_kinowar'), t('use_kinowar_desc'), true);
+        addTrigger('uacom_src_tmdb', t('use_tmdb'), t('use_tmdb_desc'), true);
         addTrigger('uacom_src_uaflix', t('use_uaflix'), t('use_uaflix_desc'), true);
         addTrigger('uacom_src_uaserials', t('use_uaserials'), t('use_uaserials_desc'), true);
         addTrigger('uacom_src_kinobaza', t('use_kinobaza'), t('use_kinobaza_desc'), true);
