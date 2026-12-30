@@ -5,7 +5,7 @@
     if (window.__uacomments_plugin_started) return;
     window.__uacomments_plugin_started = true;
 
-    var UACOMMENTS_VERSION = '2.5.2';
+    var UACOMMENTS_VERSION = '2.5.3';
 
     //  Модифікація команди BazarNet | LampaUa.
     // Плагін збирає українські коментарі через серверний API Lampac (lite/uacomments/fetch).
@@ -197,7 +197,7 @@
 
         function finish(list) {
             list = Array.isArray(list) ? list : [];
-            fetchMemo[cacheKey] = { list: list, expires: Date.now() + (list.length ? 600000 : 120000) };
+            fetchMemo[cacheKey] = { list: list, expires: Date.now() + 60000 };
             var callbacks = fetchPending[cacheKey] || [];
             delete fetchPending[cacheKey];
             callbacks.forEach(function (callback) { try { callback(list.slice()); } catch (e) {} });
