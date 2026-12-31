@@ -5,7 +5,7 @@
     if (window.__uacomments_plugin_started) return;
     window.__uacomments_plugin_started = true;
 
-    var UACOMMENTS_VERSION = '2.5.3';
+    var UACOMMENTS_VERSION = '2.5.4';
 
     //  Модифікація команди BazarNet | LampaUa.
     // Плагін збирає українські коментарі через серверний API Lampac (lite/uacomments/fetch).
@@ -144,13 +144,16 @@
         } catch (e) {}
     }
 
-    // Оновлює колекцію селекторів для коректної навігації (up/down/left/right).
+    // Додає кнопку до навігації, не скидаючи поточний фокус користувача.
     function refreshControllerCollection() {
         try {
-            if (!state.active || Viewer.active || !window.Lampa || !Lampa.Controller || !Lampa.Controller.collectionSet) return;
+            if (!state.active || Viewer.active || !window.Lampa || !Lampa.Controller || !Lampa.Controller.collectionAppend
+                || !state.button || !state.button.length) return;
+            var active = Lampa.Activity && Lampa.Activity.active();
+            if (!active || active.activity !== state.activity || Lampa.Controller.enabled().name !== 'full_start') return;
             var render = activityRender(state.activity);
-            if (!render.length) return;
-            Lampa.Controller.collectionSet(render);
+            if (!render.length || !$.contains(render[0], state.button[0])) return;
+            Lampa.Controller.collectionAppend([state.button[0]]);
         } catch (e) {}
     }
 
