@@ -74,6 +74,8 @@
         use_uaflix_desc: { uk: 'Шукати коментарі на uafix.net', en: 'Search comments on uafix.net', ru: 'Искать комментарии на uafix.net' },
         use_uaserials: { uk: 'UASerials', en: 'UASerials', ru: 'UASerials' },
         use_uaserials_desc: { uk: 'Шукати коментарі на uaserials.com', en: 'Search comments on uaserials.com', ru: 'Искать комментарии на uaserials.com' },
+        use_uakino: { uk: 'UaKino', en: 'UaKino', ru: 'UaKino' },
+        use_uakino_desc: { uk: 'Шукати коментарі на UaKino через UF', en: 'Search UaKino comments via UF', ru: 'Искать комментарии UaKino через UF' },
         use_kinobaza: { uk: 'KinoBaza', en: 'KinoBaza', ru: 'KinoBaza' },
         use_kinobaza_desc: { uk: 'Шукати коментарі та рецензії на kinobaza.com.ua', en: 'Search comments and reviews on kinobaza.com.ua', ru: 'Искать комментарии и рецензии на kinobaza.com.ua' },
 
@@ -180,6 +182,7 @@
         if (getBool('uacom_src_tmdb', true)) sources.push('tmdb');
         if (getBool('uacom_src_uaflix', true)) sources.push('uaflix');
         if (getBool('uacom_src_uaserials', true)) sources.push('uaserials');
+        if (getBool('uacom_src_uakino', true)) sources.push('uakino');
         if (getBool('uacom_src_kinobaza', true)) sources.push('kinobaza');
         if (!sources.length) { done([]); return; }
 
@@ -779,6 +782,7 @@
         addTrigger('uacom_src_tmdb', t('use_tmdb'), t('use_tmdb_desc'), true);
         addTrigger('uacom_src_uaflix', t('use_uaflix'), t('use_uaflix_desc'), true);
         addTrigger('uacom_src_uaserials', t('use_uaserials'), t('use_uaserials_desc'), true);
+        addTrigger('uacom_src_uakino', t('use_uakino'), t('use_uakino_desc'), true);
         addTrigger('uacom_src_kinobaza', t('use_kinobaza'), t('use_kinobaza_desc'), true);
 
         addTitle('uac_title_viewer', t('settings_viewer_style'));
